@@ -6,6 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArrowDownToLine, ExternalLink, Film, FolderOpen } from "@lucide/vue";
 import { basename } from "./photoFiles";
+import { oneFile } from "./fileDrop";
 
 interface ClipInfo {
   width: number;
@@ -62,11 +63,13 @@ function parentFolder(path: string) {
   return separator >= 0 ? path.slice(0, separator + 1) : undefined;
 }
 
-async function chooseSource() {
+async function chooseSource(dropped?: string[]) {
+  if (busy.value) return;
   busy.value = "choose";
   error.value = "";
   try {
-    const path = await open({ title: t('选择 .ZRV 首段或 .Z00 等续段'), defaultPath: props.sourceFolder });
+    const path = dropped ? oneFile(dropped)
+      : await open({ title: t('选择 .ZRV 首段或 .Z00 等续段'), defaultPath: props.sourceFolder });
     if (!path) return;
     if (!/\.(zrv|z\d{2,})$/i.test(path)) throw new Error(t('请选择 .ZRV 首段或 .Z00 等续段。'));
     if (source.value !== path) {
@@ -97,11 +100,12 @@ async function chooseSource() {
   }
 }
 
-async function chooseMovie() {
+async function chooseMovie(dropped?: string[]) {
+  if (busy.value) return;
   busy.value = "choose";
   error.value = "";
   try {
-    const path = await open({
+    const path = dropped ? oneFile(dropped, /\.(mov|mp4)$/i) : await open({
       title: t('选择与 ZRV 首段同名的同步视频'),
       defaultPath: parentFolder(source.value),
       filters: [{ name: t('同步视频'), extensions: ["mov", "mp4"] }],
@@ -221,15 +225,15 @@ function openGuide(event: MouseEvent) {
     <div class="tool-form">
       <section class="form-section" aria-labelledby="zrv-source-title">
         <h2 id="zrv-source-title">{{ t('源文件') }}</h2>
-        <button type="button" class="file-drop" :disabled="!desktop || busy !== null" @click="chooseSource">
+        <button v-file-drop="busy ? undefined : chooseSource" type="button" class="file-drop" :disabled="!desktop || busy !== null" @click="chooseSource()">
           <FolderOpen :size="21" :stroke-width="1.8" />
           <span class="file-caption">
             <strong>{{ source ? basename(source) : t('选择 ZRV 文件') }}</strong>
-            <small>{{ source || t('选择 .ZRV 首段或 .Z00 等续段') }}</small>
+            <small>{{ source || t('选择或拖入 .ZRV 首段或 .Z00 等续段') }}</small>
           </span>
           <span class="browse-button">{{ t('浏览…') }}</span>
         </button>
-        <button v-if="mode === 'sync'" type="button" class="file-drop zrv-companion" :disabled="busy !== null" @click="chooseMovie">
+        <button v-if="mode === 'sync'" v-file-drop="busy ? undefined : chooseMovie" type="button" class="file-drop zrv-companion" :disabled="busy !== null" @click="chooseMovie()">
           <FolderOpen :size="21" :stroke-width="1.8" />
           <span class="file-caption">
             <strong>{{ movie ? basename(movie.path) : t('选择同步视频') }}</strong>

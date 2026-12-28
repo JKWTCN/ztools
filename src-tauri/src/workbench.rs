@@ -30,13 +30,30 @@ pub struct HostResult {
 #[tauri::command]
 pub async fn build_host_firmware(
     source: PathBuf,
-    folder: PathBuf,
+    folder: Option<PathBuf>,
     progress: Channel<&'static str>,
 ) -> Result<HostResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        build_host(&source, &folder, |stage| {
-            report_host_stage(&progress, stage)
-        })
+        if let Some(folder) = folder {
+            if let (Ok(source), Ok(folder)) = (source.canonicalize(), folder.canonicalize()) {
+                if source.parent() == Some(folder.as_path()) {
+                    return Err("请选择与原厂固件不同的输出文件夹。".into());
+                }
+            }
+            return build_host(&source, &folder, |stage| report_host_stage(&progress, stage));
+        }
+
+        let parent = source
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .ok_or("找不到原厂固件所在文件夹，请手动选择输出位置。")?;
+        let folder = tempfile::Builder::new()
+            .prefix("Z7II-host-1.70-r5-")
+            .tempdir_in(parent)
+            .map_err(|error| format!("无法创建宿主固件输出文件夹：{error}"))?;
+        let host = build_host(&source, folder.path(), |stage| report_host_stage(&progress, stage))?;
+        let _ = folder.keep();
+        Ok(host)
     })
     .await
     .map_err(|error| format!("宿主固件生成中断：{error}"))?
@@ -125,6 +142,14 @@ pub async fn write_host_to_card(
             .lock()
             .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
         let card = current_card(&card_id)?;
+        let path = card.path().join(HOST_FILE);
+        if build {
+            if let (Ok(source), Ok(target)) = (source.canonicalize(), path.canonicalize()) {
+                if source == target {
+                    return Err("原厂固件位于写入目标，请先将原厂固件复制到电脑后再生成并写卡。".into());
+                }
+            }
+        }
         let _ = progress.send("正在写入存储卡…");
         let backup_path = change_card_files(
             card.path(),
@@ -133,7 +158,6 @@ pub async fn write_host_to_card(
             HOST_LIMIT,
             || current_card(&card_id).map(|_| ()),
         )?;
-        let path = card.path().join(HOST_FILE);
         let _ = progress.send("正在校验卡上固件…");
         let verified = current_card(&card_id).and_then(|_| validated_host(&path));
         if let Err(error) = verified {

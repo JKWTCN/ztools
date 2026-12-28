@@ -5,6 +5,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, ScanLine } from "@lucide/vue";
 import { basename } from "./photoFiles";
+import { oneFile } from "./fileDrop";
 
 interface PixelshiftResult {
   exitCode: number | null;
@@ -38,11 +39,12 @@ const commands = [
   ["licenses", "查看许可证"],
 ] as const;
 
-async function choose(folder = false) {
+async function choose(folder = false, dropped?: string[]) {
+  if (busy.value) return;
   busy.value = "choose";
   error.value = "";
   try {
-    const selected = folder
+    const selected = dropped ? (folder ? oneFile(dropped) : dropped) : folder
       ? await open({ title: t('选择 NEF 文件夹'), directory: true, defaultPath: props.sourceFolder })
       : await open({
         title: t('选择用于合成的 NEF 原片'),
@@ -54,6 +56,7 @@ async function choose(folder = false) {
       directory.value = selected;
       sources.value = [];
     } else if (selected) {
+      if (selected.some((path) => !/\.nef$/i.test(path))) throw new Error(t('文件格式不受支持，请选择符合要求的文件。'));
       sources.value = selected;
       directory.value = "";
     }
@@ -154,12 +157,13 @@ async function cancel() {
         </label>
       </section>
       <template v-if="mode === 'merge'">
-        <section class="form-section">
+        <section v-file-drop="busy ? undefined : (paths: string[]) => choose(false, paths)" class="form-section">
           <h2>{{ t('NEF 原片') }}</h2>
           <div class="tool-actions">
             <button type="button" class="card-button" :disabled="!desktop || busy !== null" @click="choose()"><FolderOpen :size="16" /> {{ t('选择 NEF…') }}</button>
-            <button type="button" class="card-button" :disabled="!desktop || busy !== null" @click="choose(true)">{{ t('选择文件夹…') }}</button>
+            <button v-file-drop="busy ? undefined : (paths: string[]) => choose(true, paths)" type="button" class="card-button" :disabled="!desktop || busy !== null" @click="choose(true)">{{ t('选择文件夹…') }}</button>
           </div>
+          <p class="field-note">{{ t('可将文件拖到此处。') }}</p>
           <p v-if="directory" class="field-note">{{ directory }}</p>
           <ul v-else-if="sources.length" class="tool-file-list">
             <li v-for="file in sources" :key="file"><span :title="file">{{ basename(file) }}</span></li>

@@ -1,5 +1,8 @@
 import { createApp } from "vue";
 import App from "./App.vue";
+import { installFileDrop } from "./fileDrop";
 import "./style.css";
 
-createApp(App).mount("#app");
+const app = createApp(App);
+installFileDrop(app);
+app.mount("#app");

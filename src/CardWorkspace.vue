@@ -3,6 +3,7 @@ import { language, nativeMessage, t } from "./i18n";
 import { computed, onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { oneFile } from "./fileDrop";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AudioLines, Download, ExternalLink, HardDrive, Image, LayoutGrid, Palette, RefreshCw, Package, SwatchBook } from "@lucide/vue";
 import CardAssets, { type AssetMode } from "./CardAssets.vue";
@@ -107,12 +108,13 @@ async function checkUpdate(install = false) {
   }
 }
 
-async function chooseLocalModules(folder: boolean) {
+async function chooseLocalModules(folder: boolean, dropped?: string[]) {
+  if (checking.value || applying.value) return;
   checking.value = "local";
   pending.value = null;
   versionError.value = "";
   try {
-    const source = folder
+    const source = dropped ? oneFile(dropped) : folder
       ? await open({ title: t('选择包含四个卡载 BIN 的文件夹'), directory: true })
       : await open({ title: t('选择本地卡载模块 ZIP'), filters: [{ name: t('模块 ZIP'), extensions: ["zip"] }] });
     if (!source) return;
@@ -192,7 +194,7 @@ function openRelease() {
     </nav>
 
     <template v-if="tab === 'version'">
-      <section class="card-panel" aria-labelledby="card-version">
+      <section v-file-drop="checking || applying ? undefined : (paths: string[]) => chooseLocalModules(false, paths)" class="card-panel" aria-labelledby="card-version">
         <h2 id="card-version">{{ t('卡载插件和模块') }}</h2>
         <dl class="card-facts">
           <div><dt>{{ t('当前版本') }}</dt><dd>{{ versionLoading ? t('读取中…') : installed ?? (card.files.length ? t('无法识别') : t('未安装')) }}</dd></div>
@@ -227,6 +229,7 @@ function openRelease() {
         </div>
         <p v-if="applying" class="field-note" role="status">{{ t('正在校验并写入模块，请保持存储卡连接。') }}</p>
         <p v-else-if="checking === 'local'" class="field-note" role="status">{{ t('正在检查本地模块包…') }}</p>
+        <progress v-if="applying" class="card-write-progress" :aria-label="t('写卡进度')" />
         <p v-if="versionError" class="file-error" role="alert">{{ nativeMessage(versionError) }}</p>
         <p v-if="result" class="field-note" role="status">{{ result }}</p>
       </section>

@@ -30,6 +30,7 @@ import FilePicker from "./FilePicker.vue";
 import CardWorkspace, { type ModuleCard } from "./CardWorkspace.vue";
 import CardTarget from "./CardTarget.vue";
 import { confirmCardWrite } from "./cardOutput";
+import { oneFile } from "./fileDrop";
 import NefTool from "./NefTool.vue";
 import PhotoLutTool from "./PhotoLutTool.vue";
 import PixelShiftTool from "./PixelShiftTool.vue";
@@ -129,6 +130,7 @@ const titleBarError = ref(false);
 const firmwareFile = ref("");
 const firmwareFolder = ref("");
 const hostBusy = ref(false);
+const hostWriting = ref(false);
 const hostStatus = ref("");
 const hostError = ref("");
 const hostResult = ref<HostResult | null>(null);
@@ -137,6 +139,7 @@ const shutterFile = ref<File | null>(null);
 const slot = ref(1);
 const { channels, gain, output: shutterOutput, preview: soundPreview, error: shutterDecodeError } = useShutterAudio(shutterFile);
 const savingShutter = ref(false);
+const shutterWriting = ref(false);
 const shutterResult = ref("");
 const shutterError = ref("");
 const cards = ref<ModuleCard[]>([]);
@@ -243,6 +246,7 @@ async function saveShutter(toCard = false) {
   try {
     if (card && !await confirmCardWrite(card, name)) return;
     if (card) {
+      shutterWriting.value = true;
       const backup = await invoke<string | null>("write_shutter_to_card", {
         cardId: card.id, slot: selectedSlot, data: Array.from(new Uint8Array(wave)),
       });
@@ -264,15 +268,17 @@ async function saveShutter(toCard = false) {
   } catch (error) {
     shutterError.value = error instanceof Error ? error.message : String(error);
   } finally {
+    shutterWriting.value = false;
     savingShutter.value = false;
   }
 }
 
-async function chooseFirmwarePath(which: "source" | "folder") {
+async function chooseFirmwarePath(which: "source" | "folder", dropped?: string[]) {
+  if (hostBusy.value) return;
   hostBusy.value = true;
   hostError.value = "";
   try {
-    const path = which === "source"
+    const path = dropped ? oneFile(dropped, /\.bin$/i) : which === "source"
       ? await open({ title: t('选择原厂 Nikon Z 7 II C 1.70 固件'), defaultPath: toolCard.value?.root, filters: [{ name: t('固件 BIN'), extensions: ["bin"] }] })
       : await open({ title: t('选择宿主固件输出文件夹'), directory: true });
     if (!path) return;
@@ -288,7 +294,7 @@ async function chooseFirmwarePath(which: "source" | "folder") {
 }
 
 async function buildHost() {
-  if (!firmwareFile.value || !firmwareFolder.value || hostBusy.value) return;
+  if (!firmwareFile.value || hostBusy.value) return;
   hostBusy.value = true;
   hostStatus.value = t('正在准备生成宿主固件…');
   hostError.value = "";
@@ -299,7 +305,7 @@ async function buildHost() {
     progress.onmessage = (stage) => { hostStatus.value = stage; };
     hostResult.value = await invoke<HostResult>("build_host_firmware", {
       source: firmwareFile.value,
-      folder: firmwareFolder.value,
+      folder: firmwareFolder.value || null,
       progress,
     });
   } catch (error) {
@@ -310,7 +316,7 @@ async function buildHost() {
   }
 }
 
-async function writeHost(mode: "build" | "copy") {
+async function writeHost(mode: "build" | "copy", dropped?: string[]) {
   const card = writeCard.value;
   if (!card || hostBusy.value || (mode === "build" && !firmwareFile.value)) return;
   let source = mode === "build" ? firmwareFile.value : hostResult.value?.firmware;
@@ -318,6 +324,7 @@ async function writeHost(mode: "build" | "copy") {
   hostError.value = "";
   hostCardResult.value = "";
   try {
+    if (dropped) source = oneFile(dropped, /\.bin$/i);
     if (!source) {
       source = (await open({
         title: t('选择已生成的 1.70-r5 宿主固件'),
@@ -326,6 +333,7 @@ async function writeHost(mode: "build" | "copy") {
       if (!source) return;
     }
     if (!await confirmCardWrite(card, t('宿主固件 Z7_2_0170.bin'))) return;
+    hostWriting.value = true;
     hostStatus.value = mode === "build" ? t('正在准备生成宿主固件…') : t('正在准备写卡…');
     const progress = new Channel<string>();
     progress.onmessage = (stage) => { hostStatus.value = stage; };
@@ -337,6 +345,7 @@ async function writeHost(mode: "build" | "copy") {
   } catch (error) {
     hostError.value = String(error);
   } finally {
+    hostWriting.value = false;
     hostStatus.value = "";
     hostBusy.value = false;
   }
@@ -528,9 +537,9 @@ function openDocumentation(event: MouseEvent, path = "") {
           <div class="tool-form">
             <section class="form-section" aria-labelledby="input-title">
               <h2 id="input-title">{{ t('源文件') }}</h2>
-              <button v-if="page === 'firmware'" type="button" class="file-drop" :disabled="!desktop || hostBusy" @click="chooseFirmwarePath('source')">
+              <button v-if="page === 'firmware'" v-file-drop="hostBusy ? undefined : (paths: string[]) => chooseFirmwarePath('source', paths)" type="button" class="file-drop" :disabled="!desktop || hostBusy" @click="chooseFirmwarePath('source')">
                 <FolderOpen :size="21" :stroke-width="1.8" />
-                <span class="file-caption"><strong>{{ t('选择原厂固件') }}</strong><small>{{ firmwareFile || 'Nikon Z 7 II C 1.70 · Z7_2_0170.bin' }}</small></span>
+                <span class="file-caption"><strong>{{ t('选择或拖入原厂固件') }}</strong><small>{{ firmwareFile || 'Nikon Z 7 II C 1.70 · Z7_2_0170.bin' }}</small></span>
                 <span class="browse-button">{{ t('浏览…') }}</span>
               </button>
               <FilePicker v-else v-model="shutterFile" :accept="shutterAudioAccept" :pattern="shutterAudioPattern" :hint="t('选择或拖入 WAV、MP3、FLAC 等音频文件')" :disabled="savingShutter" />
@@ -549,7 +558,7 @@ function openDocumentation(event: MouseEvent, path = "") {
               <template v-if="page === 'firmware'">
                 <button type="button" class="file-drop" :disabled="!desktop || hostBusy" @click="chooseFirmwarePath('folder')">
                   <FolderOpen :size="21" :stroke-width="1.8" />
-                  <span class="file-caption"><strong>{{ t('选择输出文件夹') }}</strong><small>{{ firmwareFolder || t('Z7_2_0170.bin 和 JSON 校验报告') }}</small></span>
+                  <span class="file-caption"><strong>{{ t('选择输出文件夹') }}</strong><small>{{ firmwareFolder || t('默认在原厂固件所在目录新建子文件夹') }}</small></span>
                   <span class="browse-button">{{ t('浏览…') }}</span>
                 </button>
                 <p class="field-note">{{ t('宿主版本 1.70-r5') }}</p>
@@ -582,10 +591,11 @@ function openDocumentation(event: MouseEvent, path = "") {
                 <p v-if="!desktop">{{ t('请在 ztools 桌面应用中生成宿主固件。') }}</p>
                 <p v-else-if="hostError" class="tool-error" role="alert">{{ nativeMessage(hostError) }}</p>
                 <p v-else-if="hostStatus || hostCardResult || hostResult" role="status">{{ nativeMessage(hostStatus) || hostCardResult || t('宿主固件已生成。') }}</p>
+                <progress v-if="hostWriting" class="card-write-progress" :aria-label="t('写卡进度')" />
               </div>
               <div class="tool-actions">
-                <button type="button" class="card-button" :disabled="!desktop || !firmwareFile || !firmwareFolder || hostBusy" @click="buildHost">{{ t('生成到文件夹') }}</button>
-                <button v-if="writeCard" type="button" class="card-button" :disabled="hostBusy" @click="writeHost('copy')">
+                <button type="button" class="card-button" :disabled="!desktop || !firmwareFile || hostBusy" @click="buildHost">{{ t('生成到文件夹') }}</button>
+                <button v-if="writeCard" v-file-drop="hostBusy ? undefined : (paths: string[]) => writeHost('copy', paths)" type="button" class="card-button" :disabled="hostBusy" @click="writeHost('copy')">
                   {{ hostResult ? t('复制生成的固件到卡') : t('导入已生成的固件…') }}
                 </button>
                 <button v-if="desktop" type="button" class="primary-button" :disabled="!firmwareFile || !writeCard || hostBusy" @click="writeHost('build')">
@@ -600,7 +610,9 @@ function openDocumentation(event: MouseEvent, path = "") {
               <div class="tool-feedback">
                 <p v-if="shutterError || shutterDecodeError" class="tool-error" role="alert">{{ nativeMessage(shutterError || shutterDecodeError) }}</p>
                 <p v-else-if="shutterFile && !shutterOutput" role="status">{{ t('正在转换音频…') }}</p>
+                <p v-else-if="shutterWriting" role="status">{{ t('正在写入存储卡…') }}</p>
                 <p v-else-if="shutterResult" role="status">{{ shutterResult }}</p>
+                <progress v-if="shutterWriting" class="card-write-progress" :aria-label="t('写卡进度')" />
               </div>
               <div class="tool-actions">
                 <button type="button" class="card-button" :disabled="!shutterOutput || savingShutter" @click="saveShutter()">{{ t('保存 WAV…') }}</button>

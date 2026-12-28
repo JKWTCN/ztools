@@ -5,6 +5,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ArrowDownToLine, FolderOpen, Palette } from "@lucide/vue";
 import { lutName } from "./photoFiles";
+import { oneFile } from "./fileDrop";
 import CardTarget from "./CardTarget.vue";
 import type { ModuleCard } from "./CardWorkspace.vue";
 import { confirmCardWrite } from "./cardOutput";
@@ -22,16 +23,19 @@ const desktop = isTauri();
 const source = ref("");
 const busy = ref(false);
 const converting = ref(false);
+const writing = ref(false);
 const result = ref<LutExport | null>(null);
 const error = ref("");
 const name = ref("");
 const cardResult = ref("");
 
-async function chooseSource() {
+async function chooseSource(dropped?: string[]) {
+  if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
-    const path = await open({ title: t('选择 SDR 3D Cube'), defaultPath: props.sourceFolder, filters: [{ name: "3D Cube", extensions: ["cube"] }] });
+    const path = dropped ? oneFile(dropped, /\.cube$/i)
+      : await open({ title: t('选择 SDR 3D Cube'), defaultPath: props.sourceFolder, filters: [{ name: "3D Cube", extensions: ["cube"] }] });
     if (path) {
       source.value = path;
       name.value = lutName(path);
@@ -75,6 +79,7 @@ async function writeCard() {
   cardResult.value = "";
   try {
     if (!await confirmCardWrite(card, t('LUT\\{0}.LUT 和 LUT\\{1}.Y3D', [stem, stem]))) return;
+    writing.value = true;
     converting.value = true;
     const backup = await invoke<string | null>("change_card_lut", {
       cardId: card.id, change: { kind: "importCube", source: source.value, name: stem },
@@ -83,6 +88,7 @@ async function writeCard() {
   } catch (failure) {
     error.value = String(failure);
   } finally {
+    writing.value = false;
     converting.value = false;
     busy.value = false;
   }
@@ -98,9 +104,9 @@ async function writeCard() {
     <div class="tool-form">
       <section class="form-section" aria-labelledby="cube-source">
         <h2 id="cube-source">{{ t('源文件') }}</h2>
-        <button type="button" class="file-drop" :disabled="!desktop || busy" @click="chooseSource">
+        <button v-file-drop="busy ? undefined : chooseSource" type="button" class="file-drop" :disabled="!desktop || busy" @click="chooseSource()">
           <FolderOpen :size="21" :stroke-width="1.8" />
-          <span class="file-caption"><strong>{{ t('选择 .cube 文件') }}</strong><small>{{ source || t('支持 2–65 阶 SDR 3D Cube') }}</small></span>
+          <span class="file-caption"><strong>{{ t('选择或拖入 .cube 文件') }}</strong><small>{{ source || t('支持 2–65 阶 SDR 3D Cube') }}</small></span>
           <span class="browse-button">{{ t('浏览…') }}</span>
         </button>
       </section>
@@ -125,6 +131,7 @@ async function writeCard() {
           <p v-if="error" class="tool-error" role="alert">{{ nativeMessage(error) }}</p>
           <p v-else-if="converting" role="status">{{ t('正在生成取景和 JPEG 查找表…') }}</p>
           <p v-else-if="cardResult" role="status">{{ cardResult }}</p>
+          <progress v-if="writing" class="card-write-progress" :aria-label="t('写卡进度')" />
         </div>
         <div class="tool-actions">
           <button type="button" class="card-button" :disabled="!desktop || !source || busy" @click="convert">{{ t('生成到文件夹…') }}</button>

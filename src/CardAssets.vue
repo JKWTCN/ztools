@@ -6,6 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw, Upload } from "@lucide/vue";
 import { lutName } from "./photoFiles";
+import { droppedFile, oneFile } from "./fileDrop";
 import FilePicker from "./FilePicker.vue";
 import ReferenceEditor from "./ReferenceEditor.vue";
 import ShutterOptions from "./ShutterOptions.vue";
@@ -83,6 +84,7 @@ const shutterSlot = ref<number | null>(null);
 const shutterFile = ref<File | null>(null);
 const { channels, gain, output: shutterOutput, preview: shutterPreview, error: shutterError } = useShutterAudio(shutterFile);
 const busy = ref(false);
+const writing = ref(false);
 const loaded = ref(false);
 const error = ref("");
 const result = ref("");
@@ -180,25 +182,38 @@ function closeShutterEditor() {
   shutterFile.value = null;
 }
 
-async function selectReference() {
+function selectReference() {
   const input = referenceInput.value;
   const file = input?.files?.[0];
   const slot = referenceSlot.value;
   if (input) input.value = "";
   if (!file || slot === null) return;
-  error.value = "";
+  void run(() => importReference(slot, file));
+}
+
+async function importReference(slot: number, file: File) {
   result.value = "";
   if (/\.rfg$/i.test(file.name)) {
-    await run(async () => {
-      if (file.size !== referenceBytes) {
-        throw new Error(nativeMessage("文件不是 Z7II Extensions 支持的 360×240 RFG 参考图。"));
-      }
-      pending.value = { kind: "importData", slot, data: new Uint8Array(await file.arrayBuffer()) };
-      referenceEdit.value = null;
-    });
+    if (file.size !== referenceBytes) {
+      throw new Error(nativeMessage("文件不是 Z7II Extensions 支持的 360×240 RFG 参考图。"));
+    }
+    pending.value = { kind: "importData", slot, data: new Uint8Array(await file.arrayBuffer()) };
+    referenceEdit.value = null;
   } else {
     referenceEdit.value = { slot, source: file };
   }
+}
+
+async function dropSlot(slot: number, paths: string[]) {
+  await run(async () => {
+    const file = await droppedFile(oneFile(paths, props.mode === "reference" ? /\.(jpe?g|png|rfg)$/i : shutterAudioPattern));
+    if (props.mode === "reference") {
+      await importReference(slot, file);
+    } else {
+      chooseSlot(slot);
+      shutterFile.value = file;
+    }
+  });
 }
 
 async function editReference(slot: number) {
@@ -214,23 +229,25 @@ function reviewReference(data: Uint8Array) {
   pending.value = { kind: "importData", slot: referenceEdit.value.slot, data };
 }
 
-async function chooseNp3() {
+async function chooseNp3(dropped?: string[]) {
   await run(async () => {
-    const sources = await open({ title: t('选择 NP3 预设'), multiple: true, filters: [{ name: t('NP3 预设'), extensions: ["np3"] }] });
+    const sources = dropped ?? await open({ title: t('选择 NP3 预设'), multiple: true, filters: [{ name: t('NP3 预设'), extensions: ["np3"] }] });
+    if (sources?.some((source) => !/\.np3$/i.test(source))) throw new Error(t('文件格式不受支持，请选择符合要求的文件。'));
     if (sources?.length) pending.value = { kind: "import", sources };
   });
 }
 
-async function chooseCalibration() {
+async function chooseCalibration(dropped?: string[]) {
   await run(async () => {
-    const source = await open({ title: t('选择 NP3 校准文件'), filters: [{ name: t('NP3 校准文件'), extensions: ["bin"] }] });
+    const source = dropped ? oneFile(dropped, /\.bin$/i)
+      : await open({ title: t('选择 NP3 校准文件'), filters: [{ name: t('NP3 校准文件'), extensions: ["bin"] }] });
     if (source) pending.value = { kind: "importCalibration", source };
   });
 }
 
-async function chooseLut() {
+async function chooseLut(dropped?: string[]) {
   await run(async () => {
-    const selected = await open({
+    const selected = dropped ?? await open({
       title: t('选择一个 .cube 或一组同名的 .LUT 和 .Y3D'),
       multiple: true,
       filters: [{ name: t('照片 3D LUT'), extensions: ["cube", "lut", "y3d"] }],
@@ -264,21 +281,26 @@ async function applyChange() {
   pending.value = null;
   result.value = "";
   audition.value = null;
-  await run(async () => {
-    const data = change.kind === "importData" ? Array.from(change.data) : null;
-    const args = { cardId: props.cardId, ...("slot" in change ? { slot: change.slot } : {}) };
-    const backup = change.kind === "importData" && props.mode === "shutter"
-      ? await invoke<string | null>("write_shutter_to_card", { ...args, data })
-      : await invoke<string | null>(panel.value.change, { ...args, change: data ? { kind: change.kind, data } : change });
-    if (change.kind === "importData") {
-      referenceEdit.value = null;
-      closeShutterEditor();
-    }
-    const name = changeLabel(change);
-    const message = writesFiles(change) ? t('已写入 {0}。', [name]) : t('已移出 {0}。', [name]);
-    result.value = backup ? t('{0}备份位于 {1}', [message, backup]) : message;
-    await readEntries();
-  });
+  writing.value = writesFiles(change);
+  try {
+    await run(async () => {
+      const data = change.kind === "importData" ? Array.from(change.data) : null;
+      const args = { cardId: props.cardId, ...("slot" in change ? { slot: change.slot } : {}) };
+      const backup = change.kind === "importData" && props.mode === "shutter"
+        ? await invoke<string | null>("write_shutter_to_card", { ...args, data })
+        : await invoke<string | null>(panel.value.change, { ...args, change: data ? { kind: change.kind, data } : change });
+      if (change.kind === "importData") {
+        referenceEdit.value = null;
+        closeShutterEditor();
+      }
+      const name = changeLabel(change);
+      const message = writesFiles(change) ? t('已写入 {0}。', [name]) : t('已移出 {0}。', [name]);
+      result.value = backup ? t('{0}备份位于 {1}', [message, backup]) : message;
+      await readEntries();
+    });
+  } finally {
+    writing.value = false;
+  }
 }
 
 function lutStatus(entry: LutEntry) {
@@ -294,14 +316,14 @@ function openConverterGuide() {
 </script>
 
 <template>
-  <section class="card-panel" :aria-label="t(panel.title)">
+  <section v-file-drop="busy || pending ? undefined : mode === 'lut' ? chooseLut : mode === 'np3' ? chooseNp3 : undefined" class="card-panel" :aria-label="t(panel.title)">
     <div class="card-section-heading">
       <h2>{{ t(panel.title) }}</h2>
       <div class="asset-actions">
-        <button v-if="mode === 'lut'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseLut">
+        <button v-if="mode === 'lut'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseLut()">
           <Upload :size="15" /> {{ t('导入 .cube 或文件对') }}
         </button>
-        <button v-else-if="mode === 'np3'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseNp3">
+        <button v-else-if="mode === 'np3'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseNp3()">
           <Upload :size="15" /> {{ t('导入 NP3') }}
         </button>
         <button type="button" class="card-button" :disabled="busy || pending !== null" @click="run(readEntries)">
@@ -310,14 +332,16 @@ function openConverterGuide() {
       </div>
     </div>
 
-    <p class="field-note">{{ t(panel.note) }}</p>
+    <p class="field-note">{{ t(panel.note) }} {{ slotMode ? t('可将文件拖到对应槽位。') : t('可将文件拖到此处。') }}</p>
 
     <input
       v-if="mode === 'reference'" ref="referenceInput" type="file"
       accept="image/jpeg,image/png,.jpg,.jpeg,.png,.rfg" hidden @change="selectReference"
     />
     <ReferenceEditor
-      v-if="referenceEdit" :source="referenceEdit.source" :slot="referenceEdit.slot" :disabled="busy || pending !== null"
+      v-if="referenceEdit"
+      v-file-drop="busy || pending ? undefined : (paths: string[]) => dropSlot(referenceEdit!.slot, paths)"
+      :source="referenceEdit.source" :slot="referenceEdit.slot" :disabled="busy || pending !== null"
       @choose="chooseSlot(referenceEdit.slot)" @cancel="referenceEdit = null" @save="reviewReference"
     />
     <div v-if="shutterSlot !== null" class="shutter-editor">
@@ -340,7 +364,7 @@ function openConverterGuide() {
     </div>
     <p v-if="!loaded && busy" class="field-note" role="status">{{ t('正在读取存储卡…') }}</p>
     <ul v-if="loaded && slotMode && !referenceEdit && shutterSlot === null" class="asset-list">
-      <li v-for="item in slots" :key="item.slot">
+      <li v-for="item in slots" :key="item.slot" v-file-drop="busy || pending ? undefined : (paths: string[]) => dropSlot(item.slot, paths)">
         <div class="asset-info">
           <code>{{ slotName(item.slot) }}</code>
           <small v-if="item.audio">{{ item.audio.channels === 1 ? t('单声道') : t('双声道') }} · {{ item.audio.durationMs }} ms</small>
@@ -370,10 +394,10 @@ function openConverterGuide() {
           </div>
           <button type="button" class="card-button" :disabled="busy || pending !== null" @click="pending = { kind: 'remove', filename: entry.filename }">{{ t('移出') }}</button>
         </li>
-        <li>
+        <li v-file-drop="busy || pending ? undefined : chooseCalibration">
           <div class="asset-info"><code>Z72NPCAL.BIN</code><small>{{ t('卡根目录 ·') }} {{ np3.calibration ? t('已安装') : t('未安装') }}</small></div>
           <div class="asset-actions">
-            <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseCalibration">{{ np3.calibration ? t('替换') : t('导入') }}</button>
+            <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseCalibration()">{{ np3.calibration ? t('替换') : t('导入') }}</button>
             <button v-if="np3.calibration" type="button" class="card-button" :disabled="busy || pending !== null" @click="pending = { kind: 'removeCalibration' }">{{ t('移出') }}</button>
           </div>
         </li>
@@ -401,7 +425,8 @@ function openConverterGuide() {
         <button type="button" class="card-button" @click="pending = null">{{ t('取消') }}</button>
       </div>
     </div>
-    <p v-if="busy && loaded" class="field-note" role="status">{{ t('正在处理…') }}</p>
+    <p v-if="busy && loaded" class="field-note" role="status">{{ writing ? t('正在写入存储卡…') : t('正在处理…') }}</p>
+    <progress v-if="writing" class="card-write-progress" :aria-label="t('写卡进度')" />
     <p v-if="error" class="file-error" role="alert">{{ nativeMessage(error) }}</p>
     <p v-if="result" class="field-note" role="status">{{ result }} {{ t('下次完整开机后，机身会重新读取卡上的文件。') }}</p>
   </section>

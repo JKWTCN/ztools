@@ -2,11 +2,13 @@
 import { t } from './i18n';
 import { ref, useTemplateRef } from "vue";
 import { FileCheck, Upload } from "@lucide/vue";
+import { droppedFile, oneFile } from "./fileDrop";
 
 const file = defineModel<File | null>({ required: true });
 const props = defineProps<{ accept?: string; pattern: RegExp; hint: string; disabled?: boolean }>();
 const input = useTemplateRef<HTMLInputElement>("input");
 const error = ref("");
+const reading = ref(false);
 
 function select(candidate?: File) {
   if (!candidate || props.disabled) return;
@@ -24,6 +26,18 @@ function onChange(event: Event) {
   select(picker.files?.[0]);
   picker.value = "";
 }
+
+async function onDrop(paths: string[]) {
+  reading.value = true;
+  error.value = "";
+  try {
+    select(await droppedFile(oneFile(paths, props.pattern)));
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    reading.value = false;
+  }
+}
 </script>
 
 <template>
@@ -31,7 +45,8 @@ function onChange(event: Event) {
     <button
       type="button"
       class="file-drop"
-      :disabled="disabled"
+      v-file-drop="disabled || reading ? undefined : onDrop"
+      :disabled="disabled || reading"
       @click="input?.click()"
       @dragover.prevent
       @drop.prevent="select($event.dataTransfer?.files[0])"

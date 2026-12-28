@@ -5,6 +5,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Layers, Wrench } from "@lucide/vue";
 import { basename } from "./photoFiles";
+import { oneFile } from "./fileDrop";
 
 interface PhotoProgress {
   percent: number | null;
@@ -30,11 +31,12 @@ const repairs = ref<RepairResult[]>([]);
 const result = ref("");
 const error = ref("");
 
-async function choose(folder = false) {
+async function choose(folder = false, dropped?: string[]) {
+  if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
-    const selection = folder
+    const selection = dropped ? (folder ? oneFile(dropped) : dropped) : folder
       ? await open({ title: t('选择 NEFX 文件夹'), directory: true, defaultPath: props.sourceFolder })
       : await open({
         title: parsek.value ? t('选择 NEF 原片') : t('选择 NEFX 文件'),
@@ -44,6 +46,10 @@ async function choose(folder = false) {
       });
     if (!selection) return;
     const selected = typeof selection === "string" ? [selection] : selection;
+    const format = parsek.value ? /\.nef$/i : /\.nefx$/i;
+    if (!folder && selected.some((path) => !format.test(path))) {
+      throw new Error(t('文件格式不受支持，请选择符合要求的文件。'));
+    }
     if (parsek.value) selected.sort((a, b) => basename(a).localeCompare(basename(b), undefined, { numeric: true }));
     const merged = [...new Set([...files.value, ...selected])];
     if (parsek.value && merged.length > 32) {
@@ -118,15 +124,16 @@ async function run(merge = false, chooseRepairFolder = false) {
       </div>
     </div>
     <div class="tool-form">
-      <section class="form-section">
+      <section v-file-drop="busy ? undefined : (paths: string[]) => choose(false, paths)" class="form-section">
         <h2>{{ t('源文件') }}</h2>
         <div class="tool-actions">
           <button type="button" class="card-button" :disabled="!desktop || busy" @click="choose()">
             <FolderOpen :size="16" /> {{ parsek ? t('添加 NEF…') : t('添加 NEFX…') }}
           </button>
-          <button v-if="!parsek" type="button" class="card-button" :disabled="!desktop || busy" @click="choose(true)">{{ t('添加文件夹…') }}</button>
+          <button v-if="!parsek" v-file-drop="busy ? undefined : (paths: string[]) => choose(true, paths)" type="button" class="card-button" :disabled="!desktop || busy" @click="choose(true)">{{ t('添加文件夹…') }}</button>
           <button v-if="files.length" type="button" class="card-button" :disabled="busy" @click="files = []">{{ t('清空') }}</button>
         </div>
+        <p class="field-note">{{ t('可将文件拖到此处。') }}</p>
         <p v-if="parsek" class="field-note">{{ files.length }} {{ t('张 · 合成支持 4、8、16 或 32 张') }}</p>
         <ul v-if="files.length" class="tool-file-list">
           <li v-for="(file, index) in files" :key="file">
