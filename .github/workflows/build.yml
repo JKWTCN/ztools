@@ -66,7 +66,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and stage Windows portable app
+      - name: Build and archive Windows portable app
         if: runner.os == 'Windows'
         run: |
           pnpm tauri build --ci --no-bundle
@@ -83,13 +83,16 @@ jobs:
             New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path 'src-tauri' $resource) -Destination $destination -Recurse
           }
+          Compress-Archive -Path (Join-Path $staging '*') -DestinationPath (Join-Path $env:RUNNER_TEMP 'ztools-windows-x64.zip')
 
       - name: Upload Windows portable app
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
-          name: ztools-windows-x64
-          path: ${{ runner.temp }}/ztools-windows-x64/
+          name: ztools-windows-x64.zip
+          path: ${{ runner.temp }}/ztools-windows-x64.zip
+          archive: false
+          overwrite: true
           if-no-files-found: error
 
       - name: Build and archive macOS universal app
@@ -104,6 +107,114 @@ jobs:
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v7
         with:
+          name: ztools-macos-universal.zip
           path: ${{ runner.temp }}/ztools-macos-universal.zip
           archive: false
+          overwrite: true
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read release version and notes
+        id: changelog
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ "$BEFORE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            changed=$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- CHANGELOG.md)
+            [[ -n "$changed" ]] || exit 0
+          fi
+
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8-sig")
+          sections = list(re.finditer(r"^##[ \t]+(.+)$", changelog, re.MULTILINE))
+          if not sections:
+              raise SystemExit("CHANGELOG.md needs a version heading such as ## v0.1.0")
+          version = sections[0][1].strip()
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version):
+              raise SystemExit(f"Invalid changelog version: {version}")
+          end = sections[1].start() if len(sections) > 1 else len(changelog)
+          notes = changelog[sections[0].end():end].strip()
+          if not notes:
+              raise SystemExit(f"CHANGELOG.md has no release notes for {version}")
+          (Path(os.environ["RUNNER_TEMP"]) / "release-notes.md").write_text(notes + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"version={version}", file=output)
+          PY
+
+      - name: Download release packages
+        if: steps.changelog.outputs.version != ''
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ztools-*.zip
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Publish release with both packages
+        if: steps.changelog.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.changelog.outputs.version }}
+        run: |
+          assets=(
+            "$RUNNER_TEMP/release-assets/ztools-windows-x64.zip"
+            "$RUNNER_TEMP/release-assets/ztools-macos-universal.zip"
+          )
+          for asset in "${assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "Missing release package: $asset" >&2
+              exit 1
+            fi
+          done
+
+          release=$(gh release view "$VERSION" --json isDraft,assets,targetCommitish 2>/dev/null) || release=
+          if [[ -n "$release" ]] && jq -e '.isDraft == false' <<< "$release" >/dev/null; then
+            echo "$VERSION is already published."
+            exit 0
+          fi
+
+          tag="refs/tags/$VERSION"
+          if git show-ref --verify --quiet "$tag"; then
+            if [[ "$(git rev-parse "${tag}^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "Tag $VERSION points to a different commit." >&2
+              exit 1
+            fi
+          elif [[ -n "$release" ]] && ! jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' <<< "$release" >/dev/null; then
+            echo "Draft $VERSION targets a different commit." >&2
+            exit 1
+          fi
+
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          if [[ -n "$release" ]]; then
+            for asset in "${assets[@]}"; do
+              if ! jq -e --arg name "${asset##*/}" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
+                gh release upload "$VERSION" "$asset"
+              fi
+            done
+            gh release edit "$VERSION" --draft=false --notes-file "$notes" "${flags[@]}"
+          else
+            gh release create "$VERSION" "${assets[@]}" --target "$GITHUB_SHA" \
+              --title "ztools $VERSION" --notes-file "$notes" "${flags[@]}"
+          fi

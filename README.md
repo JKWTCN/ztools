@@ -1,8 +1,10 @@
 # ztools
 
-简体中文 · [English](README.en.md)
+简体中文 · [English](README.en.md) · [下载发布版](https://github.com/JKWTCN/ztools/releases) · [更新历史](CHANGELOG.md)
 
 ztools 是 Nikon Z 7II 的桌面配套工具，用于生成宿主固件、安装和更新存储卡上的模块，以及转换相机用的图片、音频和色彩文件。工作台也提供 ZRV 和像素偏移素材的后期处理工具。 [Z7II Extensions](https://github.com/JKWTCN/z7ii-extensions)
+
+![ztools 深色模式工作台](docs/images/workbench.png)
 
 ## 工作台
 
@@ -65,7 +67,9 @@ pnpm tauri build --target universal-apple-darwin --bundles app
 
 ### GitHub Actions
 
-`Build ztools` 工作流会在推送到 `main` 或提交针对 `main` 的拉取请求时运行，也可以在 GitHub 的 **Actions** 页面手动运行。构建完成后，可从运行记录的 **Artifacts** 下载 Windows x64 免安装包和适用于 Apple Silicon 与 Intel 的 macOS 通用应用包。 [构建工作流](.github/workflows/build.yml)
+`Build ztools` 工作流会在推送到 `main` 或提交针对 `main` 的拉取请求时构建，也可以在 **Actions** 页面手动运行。每次构建的 Windows x64 免安装包和 macOS 通用应用包都可从该次运行的 **Artifacts** 下载。 [构建工作流](.github/workflows/build.yml)
+
+发布新版本时，在更新历史最上方添加 `## v1.2.3` 格式的版本标题和说明，然后推送到 `main`。两个平台构建成功后，工作流会读取该条目并发布 GitHub Release。带有 `-beta.1` 等后缀的版本会标记为预发行版。 [更新历史](CHANGELOG.md) · [GitHub Releases](https://github.com/JKWTCN/ztools/releases)
 
 ## 上游代码与第三方组件
 

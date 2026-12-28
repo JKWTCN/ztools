@@ -1,8 +1,10 @@
 # ztools
 
-[简体中文](README.md) · English
+[简体中文](README.md) · English · [Download a release](https://github.com/JKWTCN/ztools/releases) · [Changelog](CHANGELOG.md)
 
 ztools is a desktop companion for the Nikon Z 7II. It builds host firmware, installs and updates modules on memory cards, and prepares images, audio, and color files for the camera. It also provides desktop tools for ZRV footage and pixel-shift images. [Z7II Extensions](https://github.com/JKWTCN/z7ii-extensions)
+
+![The ztools workbench in dark mode](docs/images/workbench.png)
 
 ## Workbench
 
@@ -65,7 +67,9 @@ Run `pnpm tauri dev` for local development.
 
 ### GitHub Actions
 
-The `Build ztools` workflow runs on pushes to `main` and on pull requests targeting `main`. You can also run it manually from the **Actions** tab. Download the Windows x64 portable package and the universal macOS app for Apple Silicon and Intel from the workflow run's **Artifacts** section. [Build workflow](.github/workflows/build.yml)
+The `Build ztools` workflow runs on pushes to `main` and on pull requests targeting `main`. You can also run it manually from the **Actions** tab. Download the Windows x64 portable package and the universal macOS app from the workflow run's **Artifacts** section. [Build workflow](.github/workflows/build.yml)
+
+To publish a new version, add a heading such as `## v1.2.3` and the release notes to the top of the changelog, then push to `main`. Once both platforms build successfully, the workflow uses that entry to publish a GitHub Release. A suffix such as `-beta.1` marks the release as a prerelease. [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/JKWTCN/ztools/releases)
 
 ## Upstream code and third-party components
 
