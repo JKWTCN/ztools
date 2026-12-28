@@ -162,7 +162,7 @@ function openRelease() {
 </script>
 
 <template>
-  <article class="card-workspace">
+  <article class="card-workspace" :class="{ 'card-workspace-summary': tab === 'version' }">
     <header class="card-device">
       <span class="profile-icon"><HardDrive :size="23" :stroke-width="1.7" /></span>
       <div>
@@ -307,4 +307,10 @@ function openRelease() {
 .card-meter span { display: block; height: 100%; background: var(--accent); }
 .card-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .card-section-heading h2 { margin: 0; }
+
+@media (max-height: 700px) {
+  .main-content:has(> .card-workspace-summary) { padding-block: 16px; }
+  .card-workspace-summary > .card-panel { margin-bottom: 10px; padding: 12px; }
+  .card-workspace-summary > .card-panel h2 { margin-bottom: 9px; }
+}
 </style>

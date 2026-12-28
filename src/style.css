@@ -116,7 +116,8 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.sidebar-collapsed .sidebar { align-items: center; padding-inline: 5px; }
+.sidebar-collapsed .sidebar { align-items: center; padding: 13px 5px 10px; }
+.sidebar-collapsed .sidebar-foot { padding-top: 10px; }
 .sidebar-collapsed :is(.nav-label, .nav-item > span, .nav-external, .app-version) { display: none; }
 .sidebar-collapsed .nav-group + .nav-group { margin-top: 8px; }
 .sidebar-collapsed .nav-item { justify-content: center; width: 39px; padding: 0; }
