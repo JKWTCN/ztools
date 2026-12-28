@@ -26,6 +26,8 @@ import {
 } from "@lucide/vue";
 import FilePicker from "./FilePicker.vue";
 import CardWorkspace, { type ModuleCard } from "./CardWorkspace.vue";
+import CardTarget from "./CardTarget.vue";
+import { confirmCardWrite } from "./cardOutput";
 import NefTool from "./NefTool.vue";
 import PhotoLutTool from "./PhotoLutTool.vue";
 import PixelShiftTool from "./PixelShiftTool.vue";
@@ -105,6 +107,11 @@ interface HostResult {
   sha256: string;
 }
 
+interface HostCardResult {
+  path: string;
+  backupPath: string | null;
+}
+
 const desktop = isTauri();
 const page = ref<Page>("overview");
 const currentTool = computed(() => tools.find((tool) => tool.id === page.value));
@@ -121,6 +128,7 @@ const hostBusy = ref(false);
 const hostStatus = ref("");
 const hostError = ref("");
 const hostResult = ref<HostResult | null>(null);
+const hostCardResult = ref("");
 const shutterFile = ref<File | null>(null);
 const slot = ref(1);
 const channels = ref<"mono" | "stereo">("mono");
@@ -133,6 +141,8 @@ const cardId = ref("");
 const currentCard = computed(() => cards.value.find((card) => card.id === cardId.value));
 const cardToolId = ref("");
 const toolCard = computed(() => cards.value.find((card) => card.id === cardToolId.value));
+const writeCardId = ref("");
+const writeCard = computed(() => cards.value.find((card) => card.id === writeCardId.value));
 const cardToolsTab = ref(false);
 let scanTimer: number | undefined;
 let scanning = false;
@@ -146,6 +156,7 @@ function selectCard(id: string, toolsTab = false) {
 
 function openTool(tool: ToolId, card?: ModuleCard) {
   cardToolId.value = card?.id ?? "";
+  if (card) writeCardId.value = card.id;
   page.value = tool;
 }
 
@@ -154,9 +165,10 @@ async function refreshCards() {
   scanning = true;
   try {
     const previous = new Set(cards.value.map((card) => card.id));
-    cards.value = await invoke<ModuleCard[]>("list_module_cards");
+    cards.value = await invoke<ModuleCard[]>("list_cards");
+    if (!writeCard.value) writeCardId.value = "";
     if (page.value === "overview") {
-      const inserted = cards.value.find((card) => !previous.has(card.id));
+      const inserted = cards.value.find((card) => card.files.length && !previous.has(card.id));
       if (inserted) selectCard(inserted.id);
     } else if (page.value === "card" && !currentCard.value) {
       if (cards.value[0]) selectCard(cards.value[0].id);
@@ -201,17 +213,25 @@ watch(shutterFile, (file, _, onCleanup) => {
   if (url) onCleanup(() => URL.revokeObjectURL(url));
 });
 
-async function saveShutter() {
+async function saveShutter(toCard = false) {
   const file = shutterFile.value;
-  if (!file || savingShutter.value) return;
-  const name = `SHUTTER${slot.value}.WAV`;
+  const card = toCard ? writeCard.value : undefined;
+  if (!file || savingShutter.value || (toCard && !card)) return;
+  const selectedSlot = slot.value;
+  const name = `SHUTTER${selectedSlot}.WAV`;
   const channelCount = channels.value === "mono" ? 1 : 2;
   savingShutter.value = true;
   shutterResult.value = "";
   shutterError.value = "";
   try {
+    if (card && !await confirmCardWrite(card, name)) return;
     const wave = await convertShutterWav(file, channelCount);
-    if (isTauri()) {
+    if (card) {
+      const backup = await invoke<string | null>("write_shutter_to_card", {
+        cardId: card.id, slot: selectedSlot, data: Array.from(new Uint8Array(wave)),
+      });
+      shutterResult.value = `已写入 ${card.root}${name}${backup ? `。原文件备份于 ${backup}` : ""}`;
+    } else if (desktop) {
       const path = await save({ defaultPath: name, filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
       if (!path) return;
       await invoke("save_shutter_wav", { path, data: Array.from(new Uint8Array(wave)) });
@@ -243,6 +263,7 @@ async function chooseFirmwarePath(which: "source" | "folder") {
     if (which === "source") firmwareFile.value = path;
     else firmwareFolder.value = path;
     hostResult.value = null;
+    hostCardResult.value = "";
   } catch (error) {
     hostError.value = String(error);
   } finally {
@@ -256,6 +277,7 @@ async function buildHost() {
   hostStatus.value = "正在准备生成宿主固件…";
   hostError.value = "";
   hostResult.value = null;
+  hostCardResult.value = "";
   try {
     const progress = new Channel<string>();
     progress.onmessage = (stage) => { hostStatus.value = stage; };
@@ -264,6 +286,38 @@ async function buildHost() {
       folder: firmwareFolder.value,
       progress,
     });
+  } catch (error) {
+    hostError.value = String(error);
+  } finally {
+    hostStatus.value = "";
+    hostBusy.value = false;
+  }
+}
+
+async function writeHost(mode: "build" | "copy") {
+  const card = writeCard.value;
+  if (!card || hostBusy.value || (mode === "build" && !firmwareFile.value)) return;
+  let source = mode === "build" ? firmwareFile.value : hostResult.value?.firmware;
+  hostBusy.value = true;
+  hostError.value = "";
+  hostCardResult.value = "";
+  try {
+    if (!source) {
+      source = (await open({
+        title: "选择已生成的 1.70-r5 宿主固件",
+        filters: [{ name: "宿主固件 BIN", extensions: ["bin"] }],
+      })) ?? undefined;
+      if (!source) return;
+    }
+    if (!await confirmCardWrite(card, "宿主固件 Z7_2_0170.bin")) return;
+    hostStatus.value = mode === "build" ? "正在准备生成宿主固件…" : "正在准备写卡…";
+    const progress = new Channel<string>();
+    progress.onmessage = (stage) => { hostStatus.value = stage; };
+    const result = await invoke<HostCardResult>("write_host_to_card", {
+      source, cardId: card.id, build: mode === "build", progress,
+    });
+    hostCardResult.value = `已写入并校验 ${result.path}${result.backupPath ? `。原文件备份于 ${result.backupPath}` : ""}`;
+    void refreshCards().catch(console.error);
   } catch (error) {
     hostError.value = String(error);
   } finally {
@@ -332,7 +386,7 @@ function openDocumentation(event: MouseEvent, path = "") {
             @click="selectCard(card.id)"
           >
             <HardDrive :size="17" :stroke-width="1.8" />
-            <span>{{ card.label || '模块存储卡' }} <small>{{ card.root.slice(0, 2) }}</small></span>
+            <span>{{ card.label || '存储卡' }} <small>{{ card.root.slice(0, 2) }}</small></span>
           </button>
         </div>
         <div class="nav-group">
@@ -381,7 +435,7 @@ function openDocumentation(event: MouseEvent, path = "") {
       </div>
       <KeepAlive>
         <ZrvTool v-if="page === 'zrv'" :source-folder="toolCard?.root" />
-        <PhotoLutTool v-else-if="page === 'lut'" :source-folder="toolCard?.root" />
+        <PhotoLutTool v-else-if="page === 'lut'" v-model:card-id="writeCardId" :cards="cards" :source-folder="toolCard?.root" />
         <NefTool v-else-if="page === 'parsek' || page === 'nefxRepair'" :key="page" :mode="page" :source-folder="toolCard?.root" />
         <PixelShiftTool v-else-if="page === 'pixelshift'" :source-folder="toolCard?.root" />
       </KeepAlive>
@@ -408,7 +462,7 @@ function openDocumentation(event: MouseEvent, path = "") {
           </a>
         </template>
 
-        <CardWorkspace v-else-if="page === 'card' && currentCard" :key="currentCard.id" :card="currentCard" :show-tools="cardToolsTab" @refresh="refreshCards">
+        <CardWorkspace v-else-if="page === 'card' && currentCard" :key="currentCard.id" :card="currentCard" :show-tools="cardToolsTab" @refresh="refreshCards" @host="openTool('firmware', currentCard)">
           <template #tools>
             <ToolGrid :tools="tools" @select="openTool($event, currentCard)" />
           </template>
@@ -418,7 +472,7 @@ function openDocumentation(event: MouseEvent, path = "") {
           <span class="profile-icon"><HardDrive :size="23" :stroke-width="1.7" /></span>
           <div>
             <h1>存储卡管理</h1>
-            <p>插入已装有 Z7II Extensions 模块的 FAT32 或 exFAT 卡，应用会自动识别。</p>
+            <p>插入 FAT32 或 exFAT 存储卡后，可写入宿主固件、模块和外部文件。</p>
           </div>
         </section>
 
@@ -462,6 +516,14 @@ function openDocumentation(event: MouseEvent, path = "") {
               </template>
             </section>
 
+            <section v-if="desktop" class="form-section" aria-labelledby="tool-card-target">
+              <h2 id="tool-card-target">写入存储卡</h2>
+              <div class="form-fields">
+                <CardTarget v-model="writeCardId" :cards="cards" :disabled="hostBusy || savingShutter" />
+              </div>
+              <p v-if="page === 'firmware' && writeCard" class="field-note">卡根目录 · Z7_2_0170.bin</p>
+            </section>
+
             <section class="form-section output-section" aria-labelledby="output-title">
               <h2 id="output-title">输出设置</h2>
               <template v-if="page === 'firmware'">
@@ -502,20 +564,29 @@ function openDocumentation(event: MouseEvent, path = "") {
               <div class="tool-feedback">
                 <p v-if="!desktop">请在 ztools 桌面应用中生成宿主固件。</p>
                 <p v-else-if="hostError" class="tool-error" role="alert">{{ hostError }}</p>
-                <p v-else-if="hostStatus || hostResult" role="status">{{ hostStatus || '宿主固件已生成。' }}</p>
+                <p v-else-if="hostStatus || hostCardResult || hostResult" role="status">{{ hostStatus || hostCardResult || '宿主固件已生成。' }}</p>
               </div>
-              <button type="button" class="primary-button" :disabled="!desktop || !firmwareFile || !firmwareFolder || hostBusy" @click="buildHost">
-                <ArrowDownToLine :size="17" /> 生成宿主固件
-              </button>
+              <div class="tool-actions">
+                <button type="button" class="card-button" :disabled="!desktop || !firmwareFile || !firmwareFolder || hostBusy" @click="buildHost">生成到文件夹</button>
+                <button v-if="writeCard" type="button" class="card-button" :disabled="hostBusy" @click="writeHost('copy')">
+                  {{ hostResult ? '复制生成的固件到卡' : '导入已生成的固件…' }}
+                </button>
+                <button v-if="desktop" type="button" class="primary-button" :disabled="!firmwareFile || !writeCard || hostBusy" @click="writeHost('build')">
+                  <ArrowDownToLine :size="17" /> 生成并写卡
+                </button>
+              </div>
             </div>
             <div v-else class="form-footer">
               <div class="tool-feedback">
                 <p v-if="shutterError" class="tool-error" role="alert">{{ shutterError }}</p>
                 <p v-else-if="shutterResult" role="status">{{ shutterResult }}</p>
               </div>
-              <button type="button" class="primary-button" :disabled="!shutterFile || savingShutter" @click="saveShutter">
-                <ArrowDownToLine :size="17" /> {{ savingShutter ? '处理中…' : '保存 WAV…' }}
-              </button>
+              <div class="tool-actions">
+                <button type="button" class="card-button" :disabled="!shutterFile || savingShutter" @click="saveShutter()">保存 WAV…</button>
+                <button v-if="desktop" type="button" class="primary-button" :disabled="!writeCard || !shutterFile || savingShutter" @click="saveShutter(true)">
+                  <ArrowDownToLine :size="17" /> {{ savingShutter ? '处理中…' : '转换并写卡' }}
+                </button>
+              </div>
             </div>
           </div>
 

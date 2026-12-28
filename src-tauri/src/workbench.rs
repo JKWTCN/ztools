@@ -1,7 +1,10 @@
 use crate::{
     card_media::wav_info,
     dng,
-    module_card::{safe_metadata, stage_file},
+    module_card::{
+        CARD_WRITE, HOST_FILE, change_card_files, current_card, read_file, safe_metadata,
+        stage_file,
+    },
     zrv::ClipSequence,
 };
 use serde::{Deserialize, Serialize};
@@ -14,6 +17,8 @@ use std::{
 };
 use tauri::{State, ipc::Channel};
 use z7ii_host_builder::firmware::{self, BuildError, Stage};
+
+const HOST_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Serialize)]
 pub struct HostResult {
@@ -30,18 +35,22 @@ pub async fn build_host_firmware(
 ) -> Result<HostResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         build_host(&source, &folder, |stage| {
-            let _ = progress.send(match stage {
-                Stage::Reading => "正在读取原厂固件…",
-                Stage::Checking => "正在校验原厂固件…",
-                Stage::Patching => "正在应用主、副 E6 宿主补丁…",
-                Stage::Packing => "正在生成升级包…",
-                Stage::Verifying => "正在校验生成结果…",
-                Stage::Writing => "正在写入升级包和报告…",
-            });
+            report_host_stage(&progress, stage)
         })
     })
     .await
     .map_err(|error| format!("宿主固件生成中断：{error}"))?
+}
+
+fn report_host_stage(progress: &Channel<&'static str>, stage: Stage) {
+    let _ = progress.send(match stage {
+        Stage::Reading => "正在读取原厂固件…",
+        Stage::Checking => "正在校验原厂固件…",
+        Stage::Patching => "正在应用主、副 E6 宿主补丁…",
+        Stage::Packing => "正在生成升级包…",
+        Stage::Verifying => "正在校验生成结果…",
+        Stage::Writing => "正在保存升级包和报告…",
+    });
 }
 
 fn build_host(
@@ -49,7 +58,7 @@ fn build_host(
     folder: &Path,
     progress: impl FnMut(Stage),
 ) -> Result<HostResult, String> {
-    let output = folder.join("Z7_2_0170.bin");
+    let output = folder.join(HOST_FILE);
     firmware::build(source, &output, progress)
         .map(|report| HostResult {
             firmware: report.output,
@@ -70,6 +79,75 @@ fn build_host(
             ),
             BuildError::Io(error) => format!("无法读取或保存固件文件：{error}"),
         })
+}
+
+fn validated_host(path: &Path) -> Result<Vec<u8>, String> {
+    let data = read_file(path, HOST_LIMIT)
+        .map_err(|error| format!("读取宿主固件失败：{error}"))?
+        .ok_or("找不到宿主固件。")?;
+    if !firmware::is_host_package(&data) {
+        return Err("文件未通过 1.70-r5 宿主固件校验。".into());
+    }
+    Ok(data)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCardResult {
+    path: PathBuf,
+    backup_path: Option<PathBuf>,
+}
+
+#[tauri::command]
+pub async fn write_host_to_card(
+    app: tauri::AppHandle,
+    card_id: String,
+    source: PathBuf,
+    build: bool,
+    progress: Channel<&'static str>,
+) -> Result<HostCardResult, String> {
+    let backup = crate::media_backups(&app)?;
+    crate::card_task(move || {
+        current_card(&card_id)?;
+        let data = if build {
+            let folder = tempfile::tempdir()
+                .map_err(|error| format!("无法准备宿主固件生成目录：{error}"))?;
+            let host = build_host(&source, folder.path(), |stage| {
+                report_host_stage(&progress, stage)
+            })?;
+            validated_host(&host.firmware)?
+        } else {
+            let _ = progress.send("正在校验宿主固件…");
+            validated_host(&source)?
+        };
+
+        let _guard = CARD_WRITE
+            .lock()
+            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+        let card = current_card(&card_id)?;
+        let _ = progress.send("正在写入存储卡…");
+        let backup_path = change_card_files(
+            card.path(),
+            &backup,
+            &[(HOST_FILE, Some(&data))],
+            HOST_LIMIT,
+            || current_card(&card_id).map(|_| ()),
+        )?;
+        let path = card.path().join(HOST_FILE);
+        let _ = progress.send("正在校验卡上固件…");
+        let verified = current_card(&card_id).and_then(|_| validated_host(&path));
+        if let Err(error) = verified {
+            let location = backup_path
+                .as_ref()
+                .map(|path| format!(" 电脑备份位于 {}", path.display()))
+                .unwrap_or_default();
+            return Err(format!(
+                "写入后的宿主固件校验失败，请勿使用卡上的固件。{error}{location}"
+            ));
+        }
+        Ok(HostCardResult { path, backup_path })
+    })
+    .await
 }
 
 #[tauri::command]

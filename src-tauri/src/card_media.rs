@@ -147,12 +147,24 @@ pub fn change_shutter(
     slot: u32,
     source: Option<&Path>,
 ) -> Result<Option<PathBuf>, String> {
+    let data = source.map(|path| read_media(path, WAV_LIMIT)).transpose()?;
+    write_shutter(card, backup_parent, slot, data.as_deref())
+}
+
+pub fn write_shutter(
+    card: &Card,
+    backup_parent: &Path,
+    slot: u32,
+    data: Option<&[u8]>,
+) -> Result<Option<PathBuf>, String> {
     let name = shutter_name(slot)?;
-    let data = source.map(read_shutter_wav).transpose()?;
+    if data.is_some_and(|bytes| wav_info(bytes).is_none()) {
+        return Err("相机需要最长 1 秒的 48 kHz、16 位 PCM 单声道或双声道 WAV。".into());
+    }
     change_card_files(
         card.path(),
         backup_parent,
-        &[(&name, data.as_deref())],
+        &[(&name, data)],
         MODULE_LIMIT,
         || current_card(&card.id).map(|_| ()),
     )

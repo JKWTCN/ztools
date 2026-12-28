@@ -138,6 +138,7 @@ pub struct RepairResult {
 #[tauri::command]
 pub async fn repair_nefx(
     inputs: Vec<PathBuf>,
+    folder: Option<PathBuf>,
     progress: Channel<PhotoProgress>,
 ) -> Result<Vec<RepairResult>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -160,7 +161,7 @@ pub async fn repair_nefx(
                     percent: Some((100 * index / count) as u32),
                     message: format!("正在检查 {}/{} · {}", index + 1, count, source.display()),
                 });
-                let result = nefx_repair::repair(&source);
+                let result = nefx_repair::repair(&source, folder.as_deref());
                 match result {
                     Ok(output) => RepairResult {
                         source,

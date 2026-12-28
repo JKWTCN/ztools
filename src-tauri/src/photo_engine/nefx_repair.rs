@@ -206,12 +206,12 @@ pub fn source_files(path: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(sources)
 }
 
-pub fn repair(source: &Path) -> io::Result<Option<PathBuf>> {
+pub fn repair(source: &Path, folder: Option<&Path>) -> io::Result<Option<PathBuf>> {
     require(is_nefx(source), "请选择合成后的 .NEFX 文件")?;
     let mut name = source.file_stem().unwrap_or_default().to_os_string();
     name.push(OUTPUT_SUFFIX);
     name.push(".NEFX");
-    let target = source.with_file_name(name);
+    let target = folder.map_or_else(|| source.with_file_name(&name), |folder| folder.join(&name));
     let mut raw = File::open(source)?;
     let (offset, compression) = compression_offset(&mut raw)?;
     if compression == 10 {

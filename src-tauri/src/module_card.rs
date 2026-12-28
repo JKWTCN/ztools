@@ -10,6 +10,7 @@ use tempfile::NamedTempFile;
 
 pub const MODULE_FILES: [&str; 4] = ["Z72MAIN.BIN", "Z72SMAIN.BIN", "Z72SLV.BIN", "Z72APP.BIN"];
 pub const MODULE_LIMIT: u64 = 32 * 1024 * 1024;
+pub const HOST_FILE: &str = "Z7_2_0170.bin";
 pub static CARD_WRITE: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize)]
@@ -22,6 +23,7 @@ pub struct Card {
     pub size: u64,
     pub free: u64,
     pub files: Vec<String>,
+    pub host_file: bool,
 }
 
 impl Card {
@@ -62,18 +64,6 @@ pub fn mounted_cards() -> Vec<Card> {
                 return None;
             }
 
-            let files = MODULE_FILES
-                .iter()
-                .filter(|name| {
-                    safe_metadata(&Path::new(&root).join(name))
-                        .is_ok_and(|metadata| metadata.is_some_and(|file| file.is_file()))
-                })
-                .map(|name| (*name).to_owned())
-                .collect::<Vec<_>>();
-            if files.is_empty() {
-                return None;
-            }
-
             let mut label = [0; 261];
             let mut file_system = [0; 32];
             let mut serial = 0;
@@ -97,8 +87,18 @@ pub fn mounted_cards() -> Vec<Card> {
                 return None;
             }
 
+            let files = MODULE_FILES
+                .iter()
+                .filter(|name| {
+                    safe_metadata(&Path::new(&root).join(name))
+                        .is_ok_and(|metadata| metadata.is_some_and(|file| file.is_file()))
+                })
+                .map(|name| (*name).to_owned())
+                .collect();
             let (mut size, mut free) = (0, 0);
             unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut size, null_mut()) };
+            let host_file = safe_metadata(&Path::new(&root).join(HOST_FILE))
+                .is_ok_and(|metadata| metadata.is_some_and(|file| file.is_file()));
             Some(Card {
                 id: format!("{}:{serial:08X}", char::from(letter)),
                 root,
@@ -107,6 +107,7 @@ pub fn mounted_cards() -> Vec<Card> {
                 size,
                 free,
                 files,
+                host_file,
             })
         })
         .collect()

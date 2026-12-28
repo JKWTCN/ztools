@@ -21,7 +21,7 @@ mod zrv;
 
 use card_media::{
     LutEntry, ShutterSlot, change_shutter, import_lut, list_luts, list_shutter_slots, remove_lut,
-    shutter_audio, write_lut_pair,
+    shutter_audio, write_lut_pair, write_shutter,
 };
 use card_presets::{
     Np3Assets, ReferenceSlot, change_calibration, change_reference, import_np3, list_np3,
@@ -44,7 +44,7 @@ async fn card_task<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn list_module_cards() -> Result<Vec<Card>, String> {
+async fn list_cards() -> Result<Vec<Card>, String> {
     card_task(|| Ok(mounted_cards())).await
 }
 
@@ -110,6 +110,23 @@ async fn change_card_shutter(
             .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
         let card = current_card(&card_id)?;
         change_shutter(&card, &backup, slot, change.source())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn write_shutter_to_card(
+    app: tauri::AppHandle,
+    card_id: String,
+    slot: u32,
+    data: Vec<u8>,
+) -> Result<Option<PathBuf>, String> {
+    let backup = media_backups(&app)?;
+    card_task(move || {
+        let _guard = CARD_WRITE
+            .lock()
+            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+        write_shutter(&current_card(&card_id)?, &backup, slot, Some(&data))
     })
     .await
 }
@@ -295,7 +312,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            list_module_cards,
+            list_cards,
             read_module_version,
             read_card_references,
             change_card_reference,
@@ -304,11 +321,13 @@ pub fn run() {
             read_card_shutter_slots,
             preview_card_shutter,
             change_card_shutter,
+            write_shutter_to_card,
             read_card_luts,
             change_card_lut,
             check_module_update,
             update_card_modules,
             workbench::build_host_firmware,
+            workbench::write_host_to_card,
             workbench::save_shutter_wav,
             workbench::inspect_zrv,
             workbench::inspect_zrv_movie,

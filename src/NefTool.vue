@@ -61,16 +61,22 @@ function setReference(path: string) {
   files.value = [path, ...files.value.filter((file) => file !== path)];
 }
 
-async function run(merge = false) {
+async function run(merge = false, chooseRepairFolder = false) {
   busy.value = true;
   error.value = "";
   try {
     const output = merge ? await save({
       title: "保存像素偏移合成文件",
-      defaultPath: basename(files.value[0]).replace(/\.nef$/i, ".NEFX"),
+      defaultPath: (props.sourceFolder ?? "") + basename(files.value[0]).replace(/\.nef$/i, ".NEFX"),
       filters: [{ name: "Nikon NEFX", extensions: ["nefx"] }],
     }) : null;
     if (merge && !output) return;
+    const folder = chooseRepairFolder ? await open({
+      title: "选择修复副本输出位置",
+      directory: true,
+      defaultPath: props.sourceFolder,
+    }) : null;
+    if (chooseRepairFolder && !folder) return;
 
     result.value = "";
     repairs.value = [];
@@ -90,7 +96,7 @@ async function run(merge = false) {
       });
       result.value = output ? `已生成 ${output}` : "配准完成。";
     } else {
-      repairs.value = await invoke<RepairResult[]>("repair_nefx", { inputs: files.value, progress: channel });
+      repairs.value = await invoke<RepairResult[]>("repair_nefx", { inputs: files.value, folder, progress: channel });
     }
   } catch (failure) {
     error.value = String(failure);
@@ -160,7 +166,10 @@ async function run(merge = false) {
             <button type="button" class="card-button" :disabled="!desktop || busy || files.length < 2" @click="run()">计算配准</button>
             <button type="button" class="primary-button" :disabled="!desktop || busy || ![4, 8, 16, 32].includes(files.length)" @click="run(true)">合成 NEFX…</button>
           </template>
-          <button v-else type="button" class="primary-button" :disabled="!desktop || busy || !files.length" @click="run()">检查并修复</button>
+          <template v-else>
+            <button type="button" class="card-button" :disabled="!desktop || busy || !files.length" @click="run(false, true)">修复并另存到…</button>
+            <button type="button" class="primary-button" :disabled="!desktop || busy || !files.length" @click="run()">检查并修复</button>
+          </template>
         </div>
       </div>
     </div>

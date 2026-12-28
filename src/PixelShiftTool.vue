@@ -70,9 +70,10 @@ async function run() {
   try {
     const argumentsList: string[] = [];
     if (mode.value === "merge") {
+      const filename = sources.value.length ? basename(sources.value[0]).replace(/\.nef$/i, ".dng") : "PixelShift.dng";
       output = await save({
         title: "保存像素偏移 DNG",
-        defaultPath: sources.value.length ? basename(sources.value[0]).replace(/\.nef$/i, ".dng") : "PixelShift.dng",
+        defaultPath: (props.sourceFolder ?? "") + filename,
         filters: [{ name: "Adobe DNG", extensions: ["dng"] }],
       });
       if (!output) return;

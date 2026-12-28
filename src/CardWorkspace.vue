@@ -13,6 +13,7 @@ export interface ModuleCard {
   size: number;
   free: number;
   files: string[];
+  hostFile: boolean;
 }
 
 interface UpdateCheck {
@@ -22,7 +23,7 @@ interface UpdateCheck {
 }
 
 const props = defineProps<{ card: ModuleCard; showTools?: boolean }>();
-const emit = defineEmits<{ refresh: [] }>();
+const emit = defineEmits<{ refresh: []; host: [] }>();
 const moduleFiles = ["Z72APP.BIN", "Z72MAIN.BIN", "Z72SLV.BIN", "Z72SMAIN.BIN"];
 const assetTabs = [
   { id: "reference", label: "构图参考图", icon: Image },
@@ -48,7 +49,7 @@ const checkMessage = computed(() => {
     case "older": return "发现可用更新。";
     case "same": return props.card.files.length === moduleFiles.length ? "卡上模块已是最新正式版。" : "当前版本文件不完整，可以重新写入四个模块。";
     case "newer": return "卡上版本高于最新正式版。";
-    case "unknown": return "未能识别卡上版本，可以写入最新正式版。";
+    case "unknown": return props.card.files.length ? "未能识别卡上版本，可以写入最新正式版。" : "这张卡可以安装最新正式版。";
     default: return "从 GitHub 检查 Z7II Extensions 的最新正式版。";
   }
 });
@@ -125,7 +126,7 @@ function openRelease() {
     <header class="card-device">
       <span class="profile-icon"><HardDrive :size="23" :stroke-width="1.7" /></span>
       <div>
-        <h1>{{ card.label || '模块存储卡' }}</h1>
+        <h1>{{ card.label || '存储卡' }}</h1>
         <p>{{ card.root }} · {{ card.fileSystem }}<template v-if="card.size"> · {{ formatBytes(card.size) }}</template></p>
       </div>
     </header>
@@ -153,7 +154,7 @@ function openRelease() {
       <section class="card-panel" aria-labelledby="card-version">
         <h2 id="card-version">卡载模块</h2>
         <dl class="card-facts">
-          <div><dt>当前版本</dt><dd>{{ versionLoading ? '读取中…' : installed ?? '无法识别' }}</dd></div>
+          <div><dt>当前版本</dt><dd>{{ versionLoading ? '读取中…' : installed ?? (card.files.length ? '无法识别' : '未安装') }}</dd></div>
           <div><dt>GitHub 最新版</dt><dd>{{ checked?.release.version ?? '待检查' }}</dd></div>
         </dl>
         <p class="field-note">{{ checkMessage }}</p>
@@ -162,7 +163,7 @@ function openRelease() {
             <RefreshCw :size="15" /> {{ checking ? '检查中…' : '检查更新' }}
           </button>
           <button v-if="canUpdate" type="button" class="card-button card-button-accent" :disabled="applying || checking" @click="confirmation = true">
-            <Download :size="15" /> {{ applying ? '下载并更新中…' : '下载并更新' }}
+            <Download :size="15" /> {{ applying ? '正在写入…' : card.files.length ? '下载并更新' : '下载并安装' }}
           </button>
           <button v-if="checked" type="button" class="card-link" @click="openRelease">
             发布说明 <ExternalLink :size="13" />
@@ -179,6 +180,14 @@ function openRelease() {
         <p v-if="applying" class="field-note" role="status">正在下载、校验并更新，请保持存储卡连接。</p>
         <p v-if="versionError" class="file-error" role="alert">{{ versionError }}</p>
         <p v-if="result" class="field-note" role="status">{{ result }}</p>
+      </section>
+
+      <section class="card-panel" aria-labelledby="card-host">
+        <h2 id="card-host">宿主固件 1.70-r5</h2>
+        <p class="field-note">{{ card.hostFile ? "卡根目录已有 Z7_2_0170.bin" : "卡根目录尚无 Z7_2_0170.bin" }}</p>
+        <div class="card-actions">
+          <button type="button" class="card-button" :disabled="applying" @click="emit('host')">生成或导入宿主固件…</button>
+        </div>
       </section>
 
       <section class="card-panel" aria-labelledby="card-files">

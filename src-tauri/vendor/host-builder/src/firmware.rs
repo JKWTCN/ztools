@@ -49,6 +49,10 @@ fn sha256(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
+pub fn is_host_package(data: &[u8]) -> bool {
+    sha256(data) == patch::PACKAGE_SHA
+}
+
 const fn crc_table() -> [u16; 256] {
     let mut table = [0; 256];
     let mut i = 0;

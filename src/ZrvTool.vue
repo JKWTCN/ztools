@@ -136,7 +136,7 @@ async function run() {
     const folder = await open({
       title: "选择 CinemaDNG 输出位置",
       directory: true,
-      defaultPath: parentFolder(source.value),
+      defaultPath: props.sourceFolder ?? parentFolder(source.value),
     });
     if (!folder) return;
     busy.value = "export";
@@ -164,7 +164,7 @@ async function exportReport(details: boolean) {
   busy.value = "choose";
   error.value = "";
   try {
-    const folder = await open({ title: "选择 CSV 输出位置", directory: true, defaultPath: parentFolder(source.value) });
+    const folder = await open({ title: "选择 CSV 输出位置", directory: true, defaultPath: props.sourceFolder ?? parentFolder(source.value) });
     if (!folder) return;
     busy.value = "report";
     result.value = "";
