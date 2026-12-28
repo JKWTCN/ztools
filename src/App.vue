@@ -5,12 +5,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ArrowDownToLine,
-  ArrowLeft,
   ArrowRight,
   AudioLines,
   BookOpen,
   Camera,
-  ChevronRight,
   CircleHelp,
   Cpu,
   ExternalLink,
@@ -227,16 +225,6 @@ function openDocumentation(event: MouseEvent, path = "") {
     </aside>
 
     <div class="workspace">
-      <header class="toolbar">
-        <nav class="breadcrumb" aria-label="当前位置">
-          <button v-if="page !== 'overview'" type="button" @click="page = 'overview'">工作台</button>
-          <strong v-else>工作台</strong>
-          <ChevronRight :size="14" />
-          <span>{{ page === 'card' ? '存储卡' : page === 'settings' ? '设置' : currentTool?.title ?? '总览' }}</span>
-        </nav>
-        <span class="preview-label">界面预览</span>
-      </header>
-
       <main class="main-content" :key="page">
         <template v-if="page === 'overview'">
           <section class="hero" aria-labelledby="hero-title">
@@ -293,10 +281,10 @@ function openDocumentation(event: MouseEvent, path = "") {
         </template>
 
         <template v-else-if="currentTool">
-          <button type="button" class="back-button" @click="page = 'overview'"><ArrowLeft :size="16" /> 返回总览</button>
           <div class="tool-heading" :class="currentTool.id">
             <span class="tool-icon"><component :is="currentTool.icon" :size="25" :stroke-width="1.7" /></span>
             <div><h1>{{ currentTool.title }}</h1><p>{{ currentTool.description }}</p></div>
+            <span class="preview-label">界面预览</span>
           </div>
 
           <div class="tool-form">

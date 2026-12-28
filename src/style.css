@@ -156,24 +156,10 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 
 .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
-.toolbar {
-  display: flex;
-  flex: 0 0 60px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 0 30px;
-  border-bottom: 1px solid var(--border);
-  background: #fdfdff;
-}
-
-.breadcrumb { display: flex; align-items: center; gap: 8px; color: #6b697e; font-size: 13px; }
-.breadcrumb strong, .breadcrumb button { color: #2c2a45; font-weight: 650; }
-.breadcrumb button { padding: 2px 0; border: 0; background: transparent; cursor: pointer; }
-.breadcrumb button:hover { color: var(--accent); }
-.breadcrumb svg { color: #85829a; }
 .preview-label {
+  align-self: flex-start;
   flex-shrink: 0;
+  margin-left: auto;
   padding: 5px 9px;
   border: 1px solid #e8e2f7;
   border-radius: 6px;
@@ -305,7 +291,7 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 .documentation-text strong { display: block; color: #2e2948; font-size: 13px; font-weight: 680; }
 .documentation-text small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
 
-.back-button, .tool-help {
+.tool-help {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -320,8 +306,8 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   cursor: pointer;
 }
 
-.back-button:hover, .tool-help:hover { text-decoration: underline; }
-.tool-heading { display: flex; align-items: center; gap: 14px; margin-top: 18px; margin-bottom: 22px; }
+.tool-help:hover { text-decoration: underline; }
+.tool-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
 .tool-heading .tool-icon { width: 53px; height: 53px; border-radius: 12px; }
 .tool-heading h1 { margin: 0; font-size: 27px; line-height: 1.2; }
 .tool-heading p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
@@ -441,10 +427,9 @@ select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd
 }
 
 [data-appearance="dark"] .sidebar { background: #201e2b; border-color: var(--border); }
-[data-appearance="dark"] :is(.toolbar, .documentation, .camera-profile, .form-footer) { background: #242230; border-color: var(--border); }
-[data-appearance="dark"] :is(.nav-label, .nav-item:not(:hover, [aria-current]), .app-version, .breadcrumb, .breadcrumb svg, .form-fields label, .documentation) { color: var(--muted); }
-[data-appearance="dark"] :is(.breadcrumb strong, .breadcrumb button, .documentation-text strong, .file-caption strong) { color: #f0edf9; }
-[data-appearance="dark"] .breadcrumb button:hover { color: var(--accent); }
+[data-appearance="dark"] :is(.documentation, .camera-profile, .form-footer) { background: #242230; border-color: var(--border); }
+[data-appearance="dark"] :is(.nav-label, .nav-item:not(:hover, [aria-current]), .app-version, .form-fields label, .documentation) { color: var(--muted); }
+[data-appearance="dark"] :is(.documentation-text strong, .file-caption strong) { color: #f0edf9; }
 [data-appearance="dark"] :is(.app-version, .browse-button, select) { border-color: var(--border); }
 [data-appearance="dark"] :is(.profile-icon, .documentation-icon, .preview-label) { background: var(--nav-active); color: var(--nav-active-text); }
 [data-appearance="dark"] :is(.format, .preview-label) { border-color: var(--border); }
@@ -459,7 +444,6 @@ select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd
 
 @media (max-width: 1020px) {
   .app-shell { --sidebar-width: 184px; }
-  .toolbar { padding-inline: 22px; }
   .main-content { padding-inline: 22px; }
   .hero { padding-inline: 23px; }
   .hero::before { right: 0; width: 57%; }
@@ -473,7 +457,6 @@ select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd
   .sidebar-header, .brand { gap: 6px; }
   .brand { font-size: 20px; }
   .brand-icon { width: 30px; height: 30px; }
-  .toolbar { padding-inline: 17px; }
   .main-content { padding: 18px 17px; }
   .tool-grid { grid-template-columns: 1fr; }
   .tool-card { min-height: 0; }
@@ -484,7 +467,7 @@ select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd
 @media (max-width: 490px) {
   .app-shell { --sidebar-width: 143px; --collapsed-width: 53px; }
   .sidebar { padding: 13px 5px; }
-  .toolbar, .main-content { padding-inline: 12px; }
+  .main-content { padding-inline: 12px; }
   .hero { padding-inline: 14px; }
   .hero::before { opacity: .34; }
   .form-section, .form-footer { padding-inline: 12px; }
