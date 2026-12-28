@@ -34,7 +34,6 @@ import PixelShiftTool from "./PixelShiftTool.vue";
 import ToolGrid from "./ToolGrid.vue";
 import ZrvTool from "./ZrvTool.vue";
 import { convertShutterWav } from "./shutterWav";
-import brandIcon from "../src-tauri/icons/128x128.png";
 
 const guideUrl = "https://github.com/JKWTCN/z7ii-extensions";
 
@@ -337,28 +336,17 @@ function openDocumentation(event: MouseEvent, path = "") {
 <template>
   <div class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
     <aside class="sidebar" aria-label="侧栏">
-      <div class="sidebar-header">
-        <button
-          type="button"
-          class="sidebar-toggle"
-          :aria-label="sidebarAction"
-          :aria-expanded="!sidebarCollapsed"
-          :title="sidebarAction"
-          aria-controls="sidebar-navigation"
-          @click="sidebarCollapsed = !sidebarCollapsed"
-        >
-          <Menu :size="19" :stroke-width="1.8" />
-        </button>
-        <div class="brand">
-          <img class="brand-icon" :src="brandIcon" alt="" />
-          <span>ztools</span>
-        </div>
-      </div>
-
-      <div class="camera-profile">
-        <span class="profile-icon"><Camera :size="20" :stroke-width="1.7" /></span>
-        <div><strong>Nikon Z 7II</strong><small>Z7II Extensions</small></div>
-      </div>
+      <button
+        type="button"
+        class="sidebar-toggle"
+        :aria-label="sidebarAction"
+        :aria-expanded="!sidebarCollapsed"
+        :title="sidebarAction"
+        aria-controls="sidebar-navigation"
+        @click="sidebarCollapsed = !sidebarCollapsed"
+      >
+        <Menu :size="19" :stroke-width="1.8" />
+      </button>
 
       <nav id="sidebar-navigation" class="navigation" aria-label="工作台导航">
         <div class="nav-group">
