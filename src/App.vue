@@ -17,6 +17,7 @@ import {
   LayoutGrid,
   Layers,
   Menu,
+  Monitor,
   Moon,
   Palette,
   ScanLine,
@@ -98,7 +99,7 @@ const tools = [
 
 type ToolId = (typeof tools)[number]["id"];
 type Page = "overview" | "settings" | "card" | ToolId;
-type Appearance = "light" | "dark";
+type Appearance = "system" | "light" | "dark";
 
 interface HostResult {
   firmware: string;
@@ -119,7 +120,9 @@ const dedicatedTool = computed(() => page.value === "zrv" || page.value === "lut
 const sidebarPreference = localStorage.getItem("ztools.sidebar-collapsed");
 const sidebarCollapsed = ref(sidebarPreference === null ? !isTauri() && matchMedia("(max-width: 490px)").matches : sidebarPreference === "true");
 const sidebarAction = computed(() => sidebarCollapsed.value ? "展开侧栏" : "折叠侧栏");
-const appearance = ref<Appearance>(localStorage.getItem("ztools.appearance") === "dark" ? "dark" : "light");
+const savedAppearance = localStorage.getItem("ztools.appearance");
+const appearance = ref<Appearance>(savedAppearance === "light" || savedAppearance === "dark" ? savedAppearance : "system");
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 const titleBarError = ref(false);
 const firmwareFile = ref("");
 const firmwareFolder = ref("");
@@ -179,27 +182,40 @@ async function refreshCards() {
 }
 
 onMounted(() => {
+  systemTheme.addEventListener("change", applyAppearance);
+  applyAppearance();
   if (!isTauri()) return;
   const scan = () => { void refreshCards().catch(console.error); };
   scan();
   scanTimer = window.setInterval(scan, 2500);
 });
 
-onUnmounted(() => window.clearInterval(scanTimer));
+onUnmounted(() => {
+  systemTheme.removeEventListener("change", applyAppearance);
+  window.clearInterval(scanTimer);
+});
 
 watch(sidebarCollapsed, (collapsed) => {
   localStorage.setItem("ztools.sidebar-collapsed", String(collapsed));
 });
 
-watch(appearance, async (theme) => {
-  document.documentElement.dataset.appearance = theme;
-  localStorage.setItem("ztools.appearance", theme);
-  if (isTauri()) {
+function applyAppearance() {
+  document.documentElement.dataset.appearance = appearance.value === "system"
+    ? (systemTheme.matches ? "dark" : "light")
+    : appearance.value;
+}
+
+watch(appearance, async (preference, _, onCleanup) => {
+  applyAppearance();
+  localStorage.setItem("ztools.appearance", preference);
+  if (desktop) {
     titleBarError.value = false;
+    let cancelled = false;
+    onCleanup(() => { cancelled = true; });
     try {
-      await getCurrentWindow().setTheme(theme);
+      await getCurrentWindow().setTheme(preference === "system" ? null : preference);
     } catch {
-      titleBarError.value = true;
+      if (!cancelled) titleBarError.value = true;
     }
   }
 }, { immediate: true });
@@ -469,6 +485,11 @@ function openDocumentation(event: MouseEvent, path = "") {
           <section class="tool-form form-section" aria-label="外观设置">
             <fieldset class="appearance-options">
               <legend>外观</legend>
+              <label>
+                <input v-model="appearance" type="radio" name="appearance" value="system" />
+                <Monitor :size="18" :stroke-width="1.8" />
+                跟随系统
+              </label>
               <label>
                 <input v-model="appearance" type="radio" name="appearance" value="light" />
                 <Sun :size="18" :stroke-width="1.8" />

@@ -13,7 +13,6 @@
     "windows": [
       {
         "title": "ztools",
-        "theme": "Light",
         "width": 1160,
         "height": 760,
         "minWidth": 720,
