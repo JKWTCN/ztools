@@ -30,7 +30,9 @@ use card_presets::{
 use module_card::{
     CARD_WRITE, Card, current_card, install_modules, installed_version, mounted_cards,
 };
-use module_release::{ReleaseInfo, latest_release, module_payload};
+use module_release::{
+    ModulePackage, ReleaseInfo, latest_release, local_module_payload, module_payload,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{Manager, ipc::Response};
@@ -267,6 +269,35 @@ struct ModuleUpdate {
     backup_path: Option<String>,
 }
 
+fn install_module_package(
+    app: &tauri::AppHandle,
+    card_id: &str,
+    package: ModulePackage,
+    from_github: bool,
+) -> Result<ModuleUpdate, String> {
+    let backup_parent = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| format!("找不到应用数据目录：{error}"))?
+        .join("module-backups");
+    let _guard = CARD_WRITE
+        .lock()
+        .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+    let card = current_card(card_id)?;
+    if from_github
+        && installed_version(card.path())?.is_some_and(|installed| installed > package.version)
+    {
+        return Err("这张卡上的模块版本高于当前 GitHub 正式版。".into());
+    }
+    let backup = install_modules(card.path(), &backup_parent, &package.files, || {
+        current_card(card_id).map(|_| ())
+    })?;
+    Ok(ModuleUpdate {
+        version: format!("v{}", package.version),
+        backup_path: backup.map(|path| path.to_string_lossy().into_owned()),
+    })
+}
+
 #[tauri::command]
 async fn update_card_modules(
     app: tauri::AppHandle,
@@ -279,27 +310,44 @@ async fn update_card_modules(
         return Err("GitHub 最新版本已变化，请重新检查更新。".into());
     }
     let downloaded = release.download(&client).await?;
-    let backup_parent = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|error| format!("找不到应用数据目录：{error}"))?
-        .join("module-backups");
     card_task(move || {
-        let files = module_payload(downloaded, &release.version)?;
-        let _guard = CARD_WRITE
-            .lock()
-            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
-        let card = current_card(&card_id)?;
-        if installed_version(card.path())?.is_some_and(|installed| installed > release.version) {
-            return Err("这张卡上的模块版本高于当前 GitHub 正式版。".into());
-        }
-        let backup = install_modules(card.path(), &backup_parent, &files, || {
-            current_card(&card_id).map(|_| ())
-        })?;
-        Ok(ModuleUpdate {
-            version,
-            backup_path: backup.map(|path| path.to_string_lossy().into_owned()),
+        let package = module_payload(downloaded, &release.version)?;
+        install_module_package(&app, &card_id, package, true)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct LocalModuleInfo {
+    version: String,
+    fingerprint: String,
+}
+
+#[tauri::command]
+async fn inspect_local_modules(source: PathBuf) -> Result<LocalModuleInfo, String> {
+    card_task(move || {
+        let package = local_module_payload(&source)?;
+        Ok(LocalModuleInfo {
+            version: format!("v{}", package.version),
+            fingerprint: package.fingerprint(),
         })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn import_card_modules(
+    app: tauri::AppHandle,
+    card_id: String,
+    source: PathBuf,
+    fingerprint: String,
+) -> Result<ModuleUpdate, String> {
+    card_task(move || {
+        let package = local_module_payload(&source)?;
+        if package.fingerprint() != fingerprint {
+            return Err("模块包在确认后发生了变化，请重新选择。".into());
+        }
+        install_module_package(&app, &card_id, package, false)
     })
     .await
 }
@@ -326,6 +374,8 @@ pub fn run() {
             change_card_lut,
             check_module_update,
             update_card_modules,
+            inspect_local_modules,
+            import_card_modules,
             workbench::build_host_firmware,
             workbench::write_host_to_card,
             workbench::save_shutter_wav,

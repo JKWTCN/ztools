@@ -574,6 +574,9 @@ function openDocumentation(event: MouseEvent, path = "") {
                 <button v-if="desktop" type="button" class="primary-button" :disabled="!firmwareFile || !writeCard || hostBusy" @click="writeHost('build')">
                   <ArrowDownToLine :size="17" /> 生成并写卡
                 </button>
+                <button v-if="writeCard && (hostResult || hostCardResult)" type="button" class="card-button" :disabled="hostBusy" @click="selectCard(writeCard.id)">
+                  到 {{ writeCard.root }} 安装或导入卡载插件和模块…
+                </button>
               </div>
             </div>
             <div v-else class="form-footer">

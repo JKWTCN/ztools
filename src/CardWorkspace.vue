@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AudioLines, Download, ExternalLink, HardDrive, Image, LayoutGrid, Palette, RefreshCw, Package, SwatchBook } from "@lucide/vue";
 import CardAssets, { type AssetMode } from "./CardAssets.vue";
@@ -22,6 +23,15 @@ interface UpdateCheck {
   comparison: "older" | "same" | "newer" | "unknown";
 }
 
+interface LocalModuleInfo {
+  version: string;
+  fingerprint: string;
+}
+
+type ModuleInstall =
+  | { kind: "github"; release: UpdateCheck["release"] }
+  | { kind: "local"; source: string; info: LocalModuleInfo };
+
 const props = defineProps<{ card: ModuleCard; showTools?: boolean }>();
 const emit = defineEmits<{ refresh: []; host: [] }>();
 const moduleFiles = ["Z72APP.BIN", "Z72MAIN.BIN", "Z72SLV.BIN", "Z72SMAIN.BIN"];
@@ -33,9 +43,9 @@ const assetTabs = [
 ] as const;
 const tab = ref<"version" | "tools" | AssetMode>(props.showTools ? "tools" : "version");
 const installed = ref<string | null>(null);
-const checking = ref(false);
+const checking = ref<"github" | "local" | null>(null);
 const applying = ref(false);
-const confirmation = ref(false);
+const pending = ref<ModuleInstall | null>(null);
 const checked = ref<UpdateCheck | null>(null);
 const result = ref("");
 const versionError = ref("");
@@ -76,36 +86,66 @@ onMounted(async () => {
   }
 });
 
-async function checkUpdate() {
-  checking.value = true;
-  confirmation.value = false;
+function reviewGitHub() {
+  if (checked.value && canUpdate.value) pending.value = { kind: "github", release: checked.value.release };
+}
+
+async function checkUpdate(install = false) {
+  checking.value = "github";
+  pending.value = null;
   versionError.value = "";
   try {
     checked.value = await invoke<UpdateCheck>("check_module_update", { cardId: props.card.id });
     installed.value = checked.value.installed;
+    if (install) reviewGitHub();
   } catch (error) {
     checked.value = null;
     versionError.value = String(error);
   } finally {
-    checking.value = false;
+    checking.value = null;
+  }
+}
+
+async function chooseLocalModules(folder: boolean) {
+  checking.value = "local";
+  pending.value = null;
+  versionError.value = "";
+  try {
+    const source = folder
+      ? await open({ title: "选择包含四个卡载 BIN 的文件夹", directory: true })
+      : await open({ title: "选择本地卡载模块 ZIP", filters: [{ name: "模块 ZIP", extensions: ["zip"] }] });
+    if (!source) return;
+    const info = await invoke<LocalModuleInfo>("inspect_local_modules", { source });
+    pending.value = { kind: "local", source, info };
+  } catch (error) {
+    versionError.value = String(error);
+  } finally {
+    checking.value = null;
   }
 }
 
 async function updateCard() {
-  if (!canUpdate.value || !checked.value || applying.value) return;
+  const install = pending.value;
+  if (!install || applying.value) return;
+  const firstInstall = props.card.files.length === 0;
   applying.value = true;
-  confirmation.value = false;
+  pending.value = null;
   versionError.value = "";
   result.value = "";
   try {
-    const update = await invoke<{ version: string; backupPath: string | null }>("update_card_modules", {
-      cardId: props.card.id, version: checked.value.release.version,
-    });
+    const update = install.kind === "github"
+      ? await invoke<{ version: string; backupPath: string | null }>("update_card_modules", {
+        cardId: props.card.id, version: install.release.version,
+      })
+      : await invoke<{ version: string; backupPath: string | null }>("import_card_modules", {
+        cardId: props.card.id, source: install.source, fingerprint: install.info.fingerprint,
+      });
     installed.value = update.version;
-    checked.value = { ...checked.value, installed: update.version, comparison: "same" };
-    result.value = update.backupPath
-      ? `已更新至 ${update.version}。原模块备份于 ${update.backupPath}`
-      : "卡上的四个模块与发布包一致。";
+    checked.value = install.kind === "github" && checked.value
+      ? { ...checked.value, installed: update.version, comparison: "same" }
+      : null;
+    result.value = `${firstInstall ? "已安装" : "卡上版本为"} ${update.version}。`;
+    if (update.backupPath) result.value += ` 原模块备份于 ${update.backupPath}`;
     emit("refresh");
   } catch (error) {
     versionError.value = String(error);
@@ -133,7 +173,7 @@ function openRelease() {
 
     <nav class="card-tabs" aria-label="存储卡管理">
       <button type="button" :aria-current="tab === 'version' ? 'page' : undefined" @click="tab = 'version'">
-        <Package :size="16" /> 版本与更新
+        <Package :size="16" /> 安装与更新
       </button>
       <button
         v-for="asset in assetTabs"
@@ -152,32 +192,40 @@ function openRelease() {
 
     <template v-if="tab === 'version'">
       <section class="card-panel" aria-labelledby="card-version">
-        <h2 id="card-version">卡载模块</h2>
+        <h2 id="card-version">卡载插件和模块</h2>
         <dl class="card-facts">
           <div><dt>当前版本</dt><dd>{{ versionLoading ? '读取中…' : installed ?? (card.files.length ? '无法识别' : '未安装') }}</dd></div>
           <div><dt>GitHub 最新版</dt><dd>{{ checked?.release.version ?? '待检查' }}</dd></div>
         </dl>
         <p class="field-note">{{ checkMessage }}</p>
         <div class="card-actions">
-          <button type="button" class="card-button" :disabled="checking || applying || versionLoading" @click="checkUpdate">
-            <RefreshCw :size="15" /> {{ checking ? '检查中…' : '检查更新' }}
+          <button v-if="!card.files.length" type="button" class="card-button card-button-accent" :disabled="checking !== null || applying || versionLoading" @click="checkUpdate(true)">
+            <Download :size="15" /> {{ checking === 'github' ? '正在检查 GitHub…' : '从 GitHub 安装最新模块…' }}
           </button>
-          <button v-if="canUpdate" type="button" class="card-button card-button-accent" :disabled="applying || checking" @click="confirmation = true">
-            <Download :size="15" /> {{ applying ? '正在写入…' : card.files.length ? '下载并更新' : '下载并安装' }}
+          <button v-else type="button" class="card-button" :disabled="checking !== null || applying || versionLoading" @click="checkUpdate()">
+            <RefreshCw :size="15" /> {{ checking === 'github' ? '检查中…' : '检查更新' }}
           </button>
+          <button v-if="canUpdate && !pending" type="button" class="card-button card-button-accent" :disabled="applying || checking !== null" @click="reviewGitHub">
+            <Download :size="15" /> {{ card.files.length ? '下载并更新' : '下载并安装' }}
+          </button>
+          <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(false)">导入本地 ZIP…</button>
+          <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(true)">导入模块文件夹…</button>
           <button v-if="checked" type="button" class="card-link" @click="openRelease">
             发布说明 <ExternalLink :size="13" />
           </button>
         </div>
-        <div v-if="confirmation && checked" class="card-confirmation">
-          <p>从 GitHub 下载 {{ checked.release.assetName }}（{{ formatBytes(checked.release.size) }}），更新 {{ card.root }} 上的四个模块。原模块会备份到电脑。</p>
+        <div v-if="pending" class="card-confirmation">
+          <p v-if="pending.kind === 'github'">从 GitHub 下载 {{ pending.release.assetName }}（{{ formatBytes(pending.release.size) }}）。</p>
+          <p v-else>本地模块 {{ pending.info.version }} · {{ pending.source }}</p>
+          <p>将主副入口插件和模块共四个 BIN 写入 {{ card.root }} 根目录。覆盖前会备份原文件。</p>
           <p class="card-host-note">此卡载包要求相机已安装 1.70-r5 宿主。</p>
           <div class="card-actions">
-            <button type="button" class="card-button card-button-accent" @click="updateCard">确认更新 {{ card.root }}</button>
-            <button type="button" class="card-button" @click="confirmation = false">取消</button>
+            <button type="button" class="card-button card-button-accent" @click="updateCard">确认写入 {{ card.root }}</button>
+            <button type="button" class="card-button" @click="pending = null">取消</button>
           </div>
         </div>
-        <p v-if="applying" class="field-note" role="status">正在下载、校验并更新，请保持存储卡连接。</p>
+        <p v-if="applying" class="field-note" role="status">正在校验并写入模块，请保持存储卡连接。</p>
+        <p v-else-if="checking === 'local'" class="field-note" role="status">正在检查本地模块包…</p>
         <p v-if="versionError" class="file-error" role="alert">{{ versionError }}</p>
         <p v-if="result" class="field-note" role="status">{{ result }}</p>
       </section>

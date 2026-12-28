@@ -1,13 +1,16 @@
-use crate::module_card::{MODULE_FILES, MODULE_LIMIT, version_from_module};
+use crate::module_card::{
+    MODULE_FILES, MODULE_LIMIT, read_file, safe_metadata, version_from_module,
+};
 use reqwest::{Client, Response};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Cursor, Read},
+    path::Path,
     time::Duration,
 };
-use zip::ZipArchive;
+use zip::{ZipArchive, result::ZipError};
 
 const RELEASE_API: &str = "https://api.github.com/repos/JKWTCN/z7ii-extensions/releases/latest";
 const DOWNLOAD_ROOT: &str = "https://github.com/JKWTCN/z7ii-extensions/releases/download";
@@ -120,22 +123,24 @@ impl Release {
     }
 }
 
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn sha256_matches(data: &[u8], expected: &str) -> bool {
-    let actual: String = Sha256::digest(data)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    actual.eq_ignore_ascii_case(expected)
+    hex(&Sha256::digest(data)).eq_ignore_ascii_case(expected)
 }
 
 fn archive_file(
     archive: &mut ZipArchive<Cursor<Vec<u8>>>,
     name: &str,
     limit: u64,
-) -> Result<Vec<u8>, String> {
-    let file = archive
-        .by_name(name)
-        .map_err(|_| format!("发布包缺少 {name}。"))?;
+) -> Result<Option<Vec<u8>>, String> {
+    let file = match archive.by_name(name) {
+        Ok(file) => file,
+        Err(ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(format!("无法读取压缩包内的 {name}：{error}")),
+    };
     if !file.is_file() || file.size() == 0 || file.size() > limit {
         return Err(format!("发布包内的 {name} 大小不符合要求。"));
     }
@@ -146,38 +151,157 @@ fn archive_file(
     if bytes.len() as u64 > limit {
         return Err(format!("解压后 {name} 超过大小限制。"));
     }
-    Ok(bytes)
+    Ok(Some(bytes))
 }
 
-pub fn module_payload(
-    data: Vec<u8>,
-    version: &Version,
-) -> Result<[Vec<u8>; MODULE_FILES.len()], String> {
-    let mut archive =
-        ZipArchive::new(Cursor::new(data)).map_err(|error| format!("无法读取发布包：{error}"))?;
-    let version_file = archive_file(&mut archive, "VERSION", 256)?;
-    if std::str::from_utf8(&version_file).map(str::trim) != Ok(format!("v{version}").as_str()) {
-        return Err("发布包 VERSION 与 GitHub 版本不符。".into());
+pub struct ModulePackage {
+    pub version: Version,
+    pub files: [Vec<u8>; MODULE_FILES.len()],
+}
+
+impl ModulePackage {
+    pub fn fingerprint(&self) -> String {
+        let mut digest = Sha256::new();
+        digest.update(self.version.to_string());
+        for file in &self.files {
+            digest.update(Sha256::digest(file));
+        }
+        hex(&digest.finalize())
     }
-    let sums = archive_file(&mut archive, "SHA256SUMS", 64 * 1024)?;
-    let sums = std::str::from_utf8(&sums).map_err(|_| "发布包的 SHA256SUMS 格式无效。")?;
-    let mut files = [const { Vec::new() }; MODULE_FILES.len()];
-    for (index, name) in MODULE_FILES.into_iter().enumerate() {
-        let expected = sums
-            .lines()
-            .filter_map(|line| line.split_once("  "))
-            .find_map(|(digest, filename)| (filename == name).then_some(digest))
-            .ok_or_else(|| format!("SHA256SUMS 缺少 {name} 校验值。"))?;
-        files[index] = archive_file(&mut archive, name, MODULE_LIMIT)?;
-        if !sha256_matches(&files[index], expected) {
-            return Err(format!("{name} 的 SHA-256 校验未通过。"));
+}
+
+pub fn module_payload(data: Vec<u8>, version: &Version) -> Result<ModulePackage, String> {
+    zip_package(data, Some(version))
+}
+
+pub fn local_module_payload(path: &Path) -> Result<ModulePackage, String> {
+    let metadata = safe_metadata(path)
+        .map_err(|error| format!("无法读取模块包：{error}"))?
+        .ok_or("找不到选中的模块包。")?;
+    if metadata.is_dir() {
+        return read_package(None, |name, limit| {
+            read_file(&path.join(name), limit).map_err(|error| format!("读取 {name} 失败：{error}"))
+        });
+    }
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return Err("请选择模块 ZIP 或包含四个 BIN 的文件夹。".into());
+    }
+    let data = read_file(path, PACKAGE_LIMIT as u64)
+        .map_err(|error| format!("读取模块 ZIP 失败：{error}"))?
+        .ok_or("找不到选中的模块 ZIP。")?;
+    zip_package(data, None)
+}
+
+fn zip_package(data: Vec<u8>, version: Option<&Version>) -> Result<ModulePackage, String> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(data)).map_err(|error| format!("无法读取模块 ZIP：{error}"))?;
+    let mut prefix = None;
+    for name in archive.file_names() {
+        let name = name.map_err(|error| format!("无法读取模块 ZIP 文件名：{error}"))?;
+        let folder = match name.split_once('/') {
+            None if name == MODULE_FILES[0] => String::new(),
+            Some((folder, file))
+                if file == MODULE_FILES[0]
+                    && !matches!(folder, "" | "." | "..")
+                    && !folder.contains('\\') =>
+            {
+                format!("{folder}/")
+            }
+            _ => continue,
+        };
+        if prefix.replace(folder).is_some() {
+            return Err("模块 ZIP 包含多套模块，请选择单个模块包。".into());
         }
     }
-    if version_from_module(&files[0])
-        .as_ref()
-        .is_some_and(|embedded| embedded != version)
+    let prefix = prefix.ok_or("模块 ZIP 内缺少 Z72MAIN.BIN。")?;
+    read_package(version, |name, limit| {
+        archive_file(&mut archive, &format!("{prefix}{name}"), limit)
+    })
+}
+
+fn validate_module(name: &str, data: &[u8]) -> Result<(), String> {
+    const HEADER_SIZE: usize = 64;
+    const TARGET_Z7II_170: u32 = 0x01700072;
+    let magic = if matches!(name, "Z72MAIN.BIN" | "Z72APP.BIN") {
+        b"Z72M"
+    } else {
+        b"Z72S"
+    };
+    let field = |offset| u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+    if data.len() < HEADER_SIZE
+        || !data.starts_with(magic)
+        || field(4) != 1
+        || field(8) != TARGET_Z7II_170
+        || field(12) as usize != data.len()
     {
-        return Err("发布包主模块的内置版本与 VERSION 不符。".into());
+        return Err(format!("{name} 的卡载模块格式无效。"));
     }
-    Ok(files)
+    let mut checksum = crc32fast::Hasher::new();
+    checksum.update(&data[..32]);
+    checksum.update(&[0; 4]);
+    checksum.update(&data[36..]);
+    if checksum.finalize() != field(32) {
+        return Err(format!("{name} 的模块 CRC 校验未通过。"));
+    }
+    Ok(())
+}
+
+fn read_package(
+    expected_version: Option<&Version>,
+    mut read: impl FnMut(&str, u64) -> Result<Option<Vec<u8>>, String>,
+) -> Result<ModulePackage, String> {
+    let version_file = read("VERSION", 256)?;
+    let sums_file = read("SHA256SUMS", 64 * 1024)?;
+    let declared_version = version_file
+        .as_deref()
+        .map(|data| {
+            std::str::from_utf8(data)
+                .ok()
+                .and_then(|text| text.trim().strip_prefix('v'))
+                .and_then(|text| Version::parse(text).ok())
+                .ok_or("模块包 VERSION 格式无效。")
+        })
+        .transpose()?;
+    if let Some(version) = expected_version {
+        if declared_version.as_ref() != Some(version) {
+            return Err("模块包 VERSION 与 GitHub 版本不符。".into());
+        }
+        if sums_file.is_none() {
+            return Err("GitHub 模块包缺少 SHA256SUMS。".into());
+        }
+    }
+    let sums = sums_file
+        .as_deref()
+        .map(std::str::from_utf8)
+        .transpose()
+        .map_err(|_| "模块包的 SHA256SUMS 格式无效。")?;
+    let mut files = [const { Vec::new() }; MODULE_FILES.len()];
+    for (index, name) in MODULE_FILES.into_iter().enumerate() {
+        let data = read(name, MODULE_LIMIT)?.ok_or_else(|| format!("模块包缺少 {name}。"))?;
+        validate_module(name, &data)?;
+        if let Some(sums) = sums {
+            let expected = sums
+                .lines()
+                .filter_map(|line| line.split_once("  "))
+                .find_map(|(digest, filename)| (filename == name).then_some(digest))
+                .ok_or_else(|| format!("SHA256SUMS 缺少 {name} 校验值。"))?;
+            if !sha256_matches(&data, expected) {
+                return Err(format!("{name} 的 SHA-256 校验未通过。"));
+            }
+        }
+        files[index] = data;
+    }
+    let embedded_version = version_from_module(&files[0]);
+    if let (Some(declared), Some(embedded)) = (&declared_version, &embedded_version) {
+        if declared != embedded {
+            return Err("模块包主模块的内置版本与 VERSION 不符。".into());
+        }
+    }
+    let version = declared_version
+        .or(embedded_version)
+        .ok_or("无法识别本地模块包版本。")?;
+    Ok(ModulePackage { version, files })
 }
