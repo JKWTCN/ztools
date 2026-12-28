@@ -100,7 +100,7 @@ jobs:
         run: |
           pnpm tauri build --ci --target universal-apple-darwin --bundles app
           bundle=src-tauri/target/universal-apple-darwin/release/bundle/macos/ztools.app
-          lipo -verify_arch arm64 x86_64 "$bundle/Contents/MacOS/ztools"
+          lipo "$bundle/Contents/MacOS/ztools" -verify_arch arm64 x86_64
           ditto -c -k --sequesterRsrc --keepParent "$bundle" "$RUNNER_TEMP/ztools-macos-universal.zip"
 
       - name: Upload macOS universal app
