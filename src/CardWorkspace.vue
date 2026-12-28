@@ -2,7 +2,8 @@
 import { computed, onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Download, ExternalLink, HardDrive, RefreshCw, Settings, Package } from "@lucide/vue";
+import { AudioLines, Download, ExternalLink, HardDrive, Palette, RefreshCw, Settings, Package } from "@lucide/vue";
+import CardAssets from "./CardAssets.vue";
 
 export interface ModuleCard {
   id: string;
@@ -20,7 +21,9 @@ interface UpdateCheck {
   comparison: "older" | "same" | "newer" | "unknown";
 }
 
-type Setting = "iso" | "bitrate" | "shutter";
+type LutSetting = "lutPreview" | "lutBase" | "lutStrength";
+type Setting = "iso" | "bitrate" | "shutter" | LutSetting;
+type SettingsTab = "settings" | "shutter" | "lut";
 interface ModuleSettings extends Record<Setting, number | null> {
   directory: string;
   files: string[];
@@ -34,8 +37,25 @@ const switches = [
   { key: "iso", label: "双击 ISO 切换自动 ISO", file: "ISO.CFG" },
   { key: "bitrate", label: "提升视频码率", file: "BITRATE.CFG" },
 ] as const;
+const settingFiles = {
+  iso: "ISO.CFG", bitrate: "BITRATE.CFG", shutter: "SOUNDDEV.CFG",
+  lutPreview: "LUTVIEW.CFG", lutBase: "LUTBASE.CFG", lutStrength: "LUTSTR.CFG",
+};
+const lutSettings: { key: LutSetting; label: string; options: string[] }[] = [
+  { key: "lutPreview", label: "取景预览", options: ["关闭", "开启"] },
+  {
+    key: "lutBase", label: "基础照片风格",
+    options: [
+      "自动", "标准", "自然", "鲜艳", "单色", "人像", "风景", "平面",
+      "梦幻", "清晨", "流行", "星期天", "低沉", "戏剧", "静寂", "漂白", "忧郁", "纯净",
+      "牛仔布", "玩具", "棕褐色", "蓝色", "红色", "粉色", "木炭", "石墨", "双色", "黑碳", "中性",
+    ],
+  },
+  { key: "lutStrength", label: "强度", options: Array.from({ length: 11 }, (_, step) => `${step * 10}%`) },
+];
 
-const tab = ref<"version" | "settings">("version");
+const tab = ref<"version" | SettingsTab>("version");
+const settingsTitle = computed(() => tab.value === "shutter" ? "播放设置" : tab.value === "lut" ? "照片 3D LUT 设置" : "模块设置");
 const installed = ref<string | null>(null);
 const checking = ref(false);
 const applying = ref(false);
@@ -54,6 +74,7 @@ const bitrate = ref(false);
 const soundSlot = ref(0);
 const soundBurst = ref(0);
 const soundVolume = ref(5);
+const lutInputs = ref({ lutPreview: 1, lutBase: 1, lutStrength: 10 });
 const soundValue = computed(() => (soundVolume.value << 8) | (soundBurst.value << 4) | soundSlot.value);
 const usedPercent = computed(() => props.card.size > 0
   ? Math.max(0, Math.min(100, (1 - props.card.free / props.card.size) * 100))
@@ -143,6 +164,11 @@ async function readSettings() {
       soundBurst.value = (current.shutter >> 4) & 15;
       soundVolume.value = current.shutter >> 8;
     }
+    lutInputs.value = {
+      lutPreview: current.lutPreview ?? 1,
+      lutBase: current.lutBase ?? 1,
+      lutStrength: current.lutStrength ?? 10,
+    };
   } catch (error) {
     settings.value = null;
     settingsError.value = String(error);
@@ -151,8 +177,10 @@ async function readSettings() {
   }
 }
 
-function openSettings() {
-  tab.value = "settings";
+function openSettings(next: SettingsTab) {
+  tab.value = next;
+  settingsError.value = "";
+  settingsResult.value = "";
   if (!settings.value && !settingsLoading.value) void readSettings();
 }
 
@@ -171,7 +199,7 @@ async function save(setting: Setting, value: number) {
   try {
     await invoke("save_module_setting", { cardId: props.card.id, setting, expected, value });
     current[setting] = value;
-    const filename = setting === "shutter" ? "SOUNDDEV.CFG" : `${setting.toUpperCase()}.CFG`;
+    const filename = settingFiles[setting];
     if (!current.files.some((file) => file.toUpperCase() === filename)) {
       current.files = [...current.files, filename].sort();
     }
@@ -204,8 +232,14 @@ function openRelease() {
       <button type="button" :aria-current="tab === 'version' ? 'page' : undefined" @click="tab = 'version'">
         <Package :size="16" /> 版本与更新
       </button>
-      <button type="button" :aria-current="tab === 'settings' ? 'page' : undefined" :disabled="applying" @click="openSettings">
+      <button type="button" :aria-current="tab === 'settings' ? 'page' : undefined" :disabled="applying" @click="openSettings('settings')">
         <Settings :size="16" /> 模块设置
+      </button>
+      <button type="button" :aria-current="tab === 'shutter' ? 'page' : undefined" :disabled="applying" @click="openSettings('shutter')">
+        <AudioLines :size="16" /> 快门声
+      </button>
+      <button type="button" :aria-current="tab === 'lut' ? 'page' : undefined" :disabled="applying" @click="openSettings('lut')">
+        <Palette :size="16" /> 照片 3D LUT
       </button>
     </nav>
 
@@ -251,67 +285,90 @@ function openRelease() {
       </section>
     </template>
 
-    <section v-else class="card-panel" aria-labelledby="card-settings">
-      <div class="card-section-heading">
-        <h2 id="card-settings">模块设置</h2>
-        <button type="button" class="card-button" :disabled="settingsLoading || saving !== null" @click="readSettings">
-          <RefreshCw :size="15" /> 重新读取
-        </button>
-      </div>
-      <p v-if="settingsLoading" class="field-note" role="status">正在读取卡上设置…</p>
-      <template v-else-if="settings">
-        <p class="field-note">{{ card.root }}{{ settings.directory }} · 当前配置</p>
-        <div v-for="item in switches" :key="item.key" class="card-setting-row">
-          <label>
-            <input v-if="item.key === 'iso'" v-model="iso" type="checkbox" :disabled="settings.iso === null || saving !== null" />
-            <input v-else v-model="bitrate" type="checkbox" :disabled="settings.bitrate === null || saving !== null" />
-            {{ item.label }}
-          </label>
-          <span v-if="settings[item.key] === null" class="field-note">{{ item.file }} 格式无法识别</span>
-          <button v-else type="button" class="card-button" :disabled="saving !== null || settings[item.key] === switchValue(item.key)" @click="save(item.key, switchValue(item.key))">保存</button>
+    <template v-else>
+      <CardAssets
+        v-if="tab === 'shutter' || tab === 'lut'"
+        :key="tab"
+        :mode="tab"
+        :card-id="card.id"
+        :root="card.root"
+        @slots="(usable) => { if (settings) settings.shutterSlots = usable; }"
+      />
+      <section class="card-panel" aria-labelledby="card-settings">
+        <div class="card-section-heading">
+          <h2 id="card-settings">{{ settingsTitle }}</h2>
+          <button type="button" class="card-button" :disabled="settingsLoading || saving !== null" @click="readSettings">
+            <RefreshCw :size="15" /> 重新读取
+          </button>
         </div>
-
-        <div class="card-setting-row card-shutter">
-          <h3>电子快门声音</h3>
-          <p v-if="settings.shutter === null" class="field-note">SOUNDDEV.CFG 格式无法识别。</p>
-          <template v-else>
-            <div class="form-fields">
-              <label>音效
-                <select v-model.number="soundSlot" :disabled="saving !== null">
-                  <option :value="0">关闭</option>
-                  <option v-for="slot in 5" :key="slot" :value="slot" :disabled="!settings.shutterSlots.includes(slot)">
-                    SHUTTER{{ slot }}.WAV{{ settings.shutterSlots.includes(slot) ? '' : '（缺失）' }}
-                  </option>
-                </select>
+        <p v-if="settingsLoading" class="field-note" role="status">正在读取卡上设置…</p>
+        <template v-else-if="settings">
+          <p class="field-note">{{ card.root }}{{ settings.directory }} · 当前配置</p>
+          <template v-if="tab === 'settings'">
+            <div v-for="item in switches" :key="item.key" class="card-setting-row">
+              <label>
+                <input v-if="item.key === 'iso'" v-model="iso" type="checkbox" :disabled="settings.iso === null || saving !== null" />
+                <input v-else v-model="bitrate" type="checkbox" :disabled="settings.bitrate === null || saving !== null" />
+                {{ item.label }}
               </label>
-              <label>连拍时播放
-                <select v-model.number="soundBurst" :disabled="saving !== null">
-                  <option :value="0">仅第一张</option>
-                  <option :value="1">每张照片</option>
-                  <option :value="2">每张从头播放</option>
-                </select>
-              </label>
-              <label>音量
-                <select v-model.number="soundVolume" :disabled="saving !== null">
-                  <option v-for="volume in 5" :key="volume" :value="volume">{{ volume }}</option>
-                </select>
-              </label>
+              <span v-if="settings[item.key] === null" class="field-note">{{ item.file }} 格式无法识别</span>
+              <button v-else type="button" class="card-button" :disabled="saving !== null || settings[item.key] === switchValue(item.key)" @click="save(item.key, switchValue(item.key))">保存</button>
             </div>
-            <button type="button" class="card-button" :disabled="saving !== null || soundValue === settings.shutter" @click="save('shutter', soundValue)">保存快门设置</button>
           </template>
-        </div>
 
-        <details class="card-config-list">
-          <summary>卡上配置文件（{{ settings.files.length }}）</summary>
-          <ul v-if="settings.files.length" class="card-file-list">
-            <li v-for="file in settings.files" :key="file"><code>{{ file }}</code></li>
-          </ul>
-          <p v-else class="field-note">当前配置目录中没有 CFG 文件。</p>
-        </details>
-      </template>
-      <p v-if="settingsError" class="file-error" role="alert">{{ settingsError }}</p>
-      <p v-if="settingsResult" class="field-note" role="status">{{ settingsResult }}</p>
-    </section>
+          <div v-else-if="tab === 'shutter'" class="card-setting-row card-shutter">
+            <p v-if="settings.shutter === null" class="field-note">SOUNDDEV.CFG 格式无法识别。</p>
+            <template v-else>
+              <div class="form-fields">
+                <label>音效
+                  <select v-model.number="soundSlot" :disabled="saving !== null">
+                    <option :value="0">关闭</option>
+                    <option v-for="slot in 5" :key="slot" :value="slot" :disabled="!settings.shutterSlots.includes(slot)">
+                      SHUTTER{{ slot }}.WAV{{ settings.shutterSlots.includes(slot) ? '' : '（不可用）' }}
+                    </option>
+                  </select>
+                </label>
+                <label>连拍时播放
+                  <select v-model.number="soundBurst" :disabled="saving !== null">
+                    <option :value="0">仅第一张</option>
+                    <option :value="1">每张照片</option>
+                    <option :value="2">每张从头播放</option>
+                  </select>
+                </label>
+                <label>音量
+                  <select v-model.number="soundVolume" :disabled="saving !== null">
+                    <option v-for="volume in 5" :key="volume" :value="volume">{{ volume }}</option>
+                  </select>
+                </label>
+              </div>
+              <button type="button" class="card-button" :disabled="saving !== null || soundValue === settings.shutter" @click="save('shutter', soundValue)">保存快门设置</button>
+            </template>
+          </div>
+          <template v-else>
+            <div v-for="item in lutSettings" :key="item.key" class="card-setting-row">
+              <label class="lut-setting-label">
+                {{ item.label }}
+                <select v-model.number="lutInputs[item.key]" :disabled="settings[item.key] === null || saving !== null">
+                  <option v-for="(label, index) in item.options" :key="index" :value="index">{{ label }}</option>
+                </select>
+              </label>
+              <span v-if="settings[item.key] === null" class="field-note">{{ settingFiles[item.key] }} 格式无法识别</span>
+              <button v-else type="button" class="card-button" :disabled="saving !== null || lutInputs[item.key] === settings[item.key]" @click="save(item.key, lutInputs[item.key])">保存</button>
+            </div>
+          </template>
+
+          <details v-if="tab === 'settings'" class="card-config-list">
+            <summary>卡上配置文件（{{ settings.files.length }}）</summary>
+            <ul v-if="settings.files.length" class="card-file-list">
+              <li v-for="file in settings.files" :key="file"><code>{{ file }}</code></li>
+            </ul>
+            <p v-else class="field-note">当前配置目录中没有 CFG 文件。</p>
+          </details>
+        </template>
+        <p v-if="settingsError" class="file-error" role="alert">{{ settingsError }}</p>
+        <p v-if="settingsResult" class="field-note" role="status">{{ settingsResult }}</p>
+      </section>
+    </template>
 
     <footer v-if="card.size" class="card-storage">
       <div class="card-storage-label"><span>存储空间</span><span>{{ formatBytes(card.free) }} 可用 / {{ formatBytes(card.size) }}</span></div>
@@ -322,12 +379,12 @@ function openRelease() {
   </article>
 </template>
 
-<style scoped>
+<style>
 .card-device { display: flex; align-items: center; gap: 13px; margin-bottom: 17px; }
 .card-device .profile-icon { width: 46px; height: 46px; }
 .card-device h1 { margin: 0; overflow-wrap: anywhere; font-size: 24px; line-height: 1.25; }
 .card-device p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
-.card-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.card-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .card-tabs button, .card-button, .card-link {
   display: inline-flex;
   align-items: center;
@@ -352,7 +409,6 @@ function openRelease() {
 .card-link:hover { text-decoration: underline; }
 .card-panel { margin-bottom: 12px; padding: 17px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
 .card-panel h2 { margin: 0 0 12px; font-size: 16px; }
-.card-panel h3 { margin: 0; font-size: 13px; }
 .card-facts { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 0; }
 .card-facts dt { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
 .card-facts dd { margin: 0; font-size: 14px; font-weight: 650; }
@@ -374,7 +430,9 @@ function openRelease() {
 .card-setting-row > label { display: flex; align-items: center; gap: 7px; }
 .card-setting-row input { margin: 0; accent-color: var(--accent); }
 .card-shutter { justify-content: start; gap: 10px; }
-.card-shutter h3, .card-shutter .form-fields { width: 100%; }
+.card-shutter .form-fields { width: 100%; }
+.lut-setting-label { flex-wrap: wrap; }
+.lut-setting-label select { width: auto; }
 .card-config-list { margin-top: 13px; border-top: 1px solid var(--subtle-border); }
 .card-config-list summary { padding: 10px 0; color: var(--muted); font-size: 13px; cursor: pointer; }
 </style>

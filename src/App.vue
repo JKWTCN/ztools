@@ -95,7 +95,7 @@ async function refreshCards() {
       if (inserted) selectCard(inserted.id);
     } else if (page.value === "card" && !currentCard.value) {
       if (cards.value[0]) selectCard(cards.value[0].id);
-      else page.value = "overview";
+      else cardId.value = "";
     }
   } finally {
     scanning = false;
@@ -169,8 +169,20 @@ function openDocumentation(event: MouseEvent, path = "") {
       </div>
 
       <nav id="sidebar-navigation" class="navigation" aria-label="工作台导航">
-        <div v-if="cards.length" class="nav-group">
-          <p class="nav-label">存储卡</p>
+        <div class="nav-group">
+          <p v-if="cards.length" class="nav-label">存储卡</p>
+          <button
+            v-else
+            type="button"
+            class="nav-item"
+            aria-label="存储卡管理"
+            :title="sidebarCollapsed ? '存储卡管理' : undefined"
+            :aria-current="page === 'card' ? 'page' : undefined"
+            @click="selectCard('')"
+          >
+            <HardDrive :size="17" :stroke-width="1.8" />
+            <span>存储卡管理</span>
+          </button>
           <button
             v-for="card in cards"
             :key="card.id"
@@ -259,6 +271,14 @@ function openDocumentation(event: MouseEvent, path = "") {
         </template>
 
         <CardWorkspace v-else-if="page === 'card' && currentCard" :key="currentCard.id" :card="currentCard" @refresh="refreshCards" />
+
+        <section v-else-if="page === 'card'" class="card-device">
+          <span class="profile-icon"><HardDrive :size="23" :stroke-width="1.7" /></span>
+          <div>
+            <h1>存储卡管理</h1>
+            <p>插入已装有 Z7II Extensions 模块的 FAT32 或 exFAT 卡，应用会自动识别。</p>
+          </div>
+        </section>
 
         <template v-else-if="page === 'settings'">
           <h1 class="settings-title">设置</h1>

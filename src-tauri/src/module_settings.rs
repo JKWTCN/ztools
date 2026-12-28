@@ -1,4 +1,7 @@
-use crate::module_card::{Card, read_file, safe_metadata, stage_file};
+use crate::{
+    card_media::{shutter_audio, usable_shutter_slots},
+    module_card::{Card, read_file, safe_metadata, stage_file},
+};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::PathBuf};
 
@@ -8,6 +11,9 @@ pub enum Setting {
     Iso,
     Bitrate,
     Shutter,
+    LutPreview,
+    LutBase,
+    LutStrength,
 }
 
 impl Setting {
@@ -16,12 +22,17 @@ impl Setting {
             Self::Iso => ("ISO", *b"ISO1", 0),
             Self::Bitrate => ("BITRATE", *b"VBA1", 0),
             Self::Shutter => ("SOUNDDEV", *b"SND1", 0x520),
+            Self::LutPreview => ("LUTVIEW", *b"LPV1", 1),
+            Self::LutBase => ("LUTBASE", *b"PLB1", 1),
+            Self::LutStrength => ("LUTSTR", *b"LTS1", 10),
         }
     }
 
     fn valid(self, value: u32) -> bool {
         match self {
-            Self::Iso | Self::Bitrate => value <= 1,
+            Self::Iso | Self::Bitrate | Self::LutPreview => value <= 1,
+            Self::LutBase => value <= 28,
+            Self::LutStrength => value <= 10,
             Self::Shutter => {
                 value & 15 <= 5 && (value >> 4) & 15 <= 2 && (1..=5).contains(&(value >> 8))
             }
@@ -70,6 +81,9 @@ pub struct ModuleSettings {
     bitrate: Option<u32>,
     shutter: Option<u32>,
     shutter_slots: Vec<u32>,
+    lut_preview: Option<u32>,
+    lut_base: Option<u32>,
+    lut_strength: Option<u32>,
 }
 
 fn settings_path(card: &Card) -> Result<PathBuf, String> {
@@ -100,19 +114,16 @@ pub fn load_settings(card: &Card) -> Result<ModuleSettings, String> {
         Err(error) => return Err(format!("读取配置文件列表失败：{error}")),
     }
     files.sort();
-    let shutter_slots = (1..=5)
-        .filter(|slot| {
-            safe_metadata(&card.path().join(format!("SHUTTER{slot}.WAV")))
-                .is_ok_and(|file| file.is_some_and(|metadata| metadata.is_file()))
-        })
-        .collect();
     Ok(ModuleSettings {
         directory: card.settings_dir().into(),
         files,
         iso: Setting::Iso.read(&directory)?,
         bitrate: Setting::Bitrate.read(&directory)?,
         shutter: Setting::Shutter.read(&directory)?,
-        shutter_slots,
+        shutter_slots: usable_shutter_slots(card),
+        lut_preview: Setting::LutPreview.read(&directory)?,
+        lut_base: Setting::LutBase.read(&directory)?,
+        lut_strength: Setting::LutStrength.read(&directory)?,
     })
 }
 
@@ -135,12 +146,8 @@ pub fn save_setting(
     if matches!(setting, Setting::Shutter) {
         let slot = value & 15;
         let old_slot = expected & 15;
-        if slot != 0
-            && slot != old_slot
-            && !safe_metadata(&card.path().join(format!("SHUTTER{slot}.WAV")))
-                .is_ok_and(|file| file.is_some_and(|metadata| metadata.is_file()))
-        {
-            return Err(format!("卡上找不到 SHUTTER{slot}.WAV。"));
+        if slot != 0 && slot != old_slot {
+            shutter_audio(card, slot)?;
         }
     }
 

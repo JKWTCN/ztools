@@ -1,14 +1,20 @@
+mod card_media;
 mod module_card;
 mod module_release;
 mod module_settings;
 
+use card_media::{
+    LutEntry, ShutterSlot, change_shutter, import_lut, list_luts, list_shutter_slots, remove_lut,
+    shutter_audio,
+};
 use module_card::{
     CARD_WRITE, Card, current_card, install_modules, installed_version, mounted_cards,
 };
 use module_release::{ReleaseInfo, latest_release, module_payload};
 use module_settings::{ModuleSettings, Setting, load_settings, save_setting};
-use serde::Serialize;
-use tauri::Manager;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use tauri::{Manager, ipc::Response};
 
 async fn card_task<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -49,6 +55,90 @@ async fn save_module_setting(
             .lock()
             .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
         save_setting(&current_card(&card_id)?, setting, expected, value)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_card_shutter_slots(card_id: String) -> Result<Vec<ShutterSlot>, String> {
+    card_task(move || Ok(list_shutter_slots(&current_card(&card_id)?))).await
+}
+
+#[tauri::command]
+async fn preview_card_shutter(card_id: String, slot: u32) -> Result<Response, String> {
+    card_task(move || {
+        Ok(Response::new(shutter_audio(
+            &current_card(&card_id)?,
+            slot,
+        )?))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum ShutterChange {
+    Import { source: PathBuf },
+    Remove,
+}
+
+fn media_backups(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map(|directory| directory.join("card-media-backups"))
+        .map_err(|error| format!("找不到应用数据目录：{error}"))
+}
+
+#[tauri::command]
+async fn change_card_shutter(
+    app: tauri::AppHandle,
+    card_id: String,
+    slot: u32,
+    change: ShutterChange,
+) -> Result<Option<PathBuf>, String> {
+    let backup = media_backups(&app)?;
+    card_task(move || {
+        let _guard = CARD_WRITE
+            .lock()
+            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+        let card = current_card(&card_id)?;
+        let source = match &change {
+            ShutterChange::Import { source } => Some(source.as_path()),
+            ShutterChange::Remove => None,
+        };
+        change_shutter(&card, &backup, slot, source)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_card_luts(card_id: String) -> Result<Vec<LutEntry>, String> {
+    card_task(move || list_luts(&current_card(&card_id)?)).await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum LutChange {
+    Import { preview: PathBuf, table: PathBuf },
+    Remove { name: String },
+}
+
+#[tauri::command]
+async fn change_card_lut(
+    app: tauri::AppHandle,
+    card_id: String,
+    change: LutChange,
+) -> Result<Option<PathBuf>, String> {
+    let backup = media_backups(&app)?;
+    card_task(move || {
+        let _guard = CARD_WRITE
+            .lock()
+            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+        let card = current_card(&card_id)?;
+        match change {
+            LutChange::Import { preview, table } => import_lut(&card, &backup, &preview, &table),
+            LutChange::Remove { name } => remove_lut(&card, &backup, &name),
+        }
     })
     .await
 }
@@ -132,12 +222,18 @@ async fn update_card_modules(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             list_module_cards,
             read_module_version,
             read_module_settings,
             save_module_setting,
+            read_card_shutter_slots,
+            preview_card_shutter,
+            change_card_shutter,
+            read_card_luts,
+            change_card_lut,
             check_module_update,
             update_card_modules,
         ])

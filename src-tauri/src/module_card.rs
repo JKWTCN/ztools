@@ -237,53 +237,75 @@ pub fn install_modules(
     files: &[Vec<u8>; MODULE_FILES.len()],
     verify_card: impl Fn() -> Result<(), String>,
 ) -> Result<Option<PathBuf>, String> {
+    let changes = std::array::from_fn::<_, { MODULE_FILES.len() }, _>(|i| {
+        (MODULE_FILES[i], Some(files[i].as_slice()))
+    });
+    change_card_files(root, backup_parent, &changes, MODULE_LIMIT, verify_card)
+}
+
+pub fn change_card_files(
+    root: &Path,
+    backup_parent: &Path,
+    changes: &[(&str, Option<&[u8]>)],
+    size_limit: u64,
+    verify_card: impl Fn() -> Result<(), String>,
+) -> Result<Option<PathBuf>, String> {
     verify_card()?;
-    let original = MODULE_FILES
+    let original = changes
         .iter()
-        .map(|name| {
-            read_file(&root.join(name), MODULE_LIMIT)
+        .map(|(name, new)| {
+            read_file(&root.join(name), size_limit)
+                .map(|old| (*name, old, *new))
                 .map_err(|error| format!("读取 {name} 失败：{error}"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if original
+    let pending = original
         .iter()
-        .zip(files)
-        .all(|(old, new)| old.as_ref() == Some(new))
-    {
+        .filter(|(_, old, new)| old.as_deref() != *new)
+        .collect::<Vec<_>>();
+    if pending.is_empty() {
         return Ok(None);
     }
 
-    fs::create_dir_all(backup_parent).map_err(|error| format!("无法创建备份目录：{error}"))?;
-    let backup = tempfile::Builder::new()
-        .prefix("z72-")
-        .tempdir_in(backup_parent)
-        .map_err(|error| format!("无法创建备份：{error}"))?;
-    for (name, old) in MODULE_FILES.iter().zip(&original) {
-        if let Some(old) = old {
-            let mut file = File::create(backup.path().join(name))
-                .map_err(|error| format!("备份 {name} 失败：{error}"))?;
-            file.write_all(old)
-                .and_then(|()| file.sync_all())
-                .map_err(|error| format!("备份 {name} 失败：{error}"))?;
+    let backup = if original.iter().any(|(_, old, _)| old.is_some()) {
+        fs::create_dir_all(backup_parent).map_err(|error| format!("无法创建备份目录：{error}"))?;
+        let backup = tempfile::Builder::new()
+            .prefix("z72-")
+            .tempdir_in(backup_parent)
+            .map_err(|error| format!("无法创建备份：{error}"))?;
+        for (name, old, _) in &original {
+            if let Some(old) = old {
+                let mut file = File::create(backup.path().join(name))
+                    .map_err(|error| format!("备份 {name} 失败：{error}"))?;
+                file.write_all(old)
+                    .and_then(|()| file.sync_all())
+                    .map_err(|error| format!("备份 {name} 失败：{error}"))?;
+            }
         }
-    }
+        Some(backup)
+    } else {
+        None
+    };
 
-    let staged = files
+    let staged = pending
         .iter()
-        .map(|data| stage_file(root, data))
+        .map(|(_, _, data)| data.map(|bytes| stage_file(root, bytes)).transpose())
         .collect::<io::Result<Vec<_>>>()
         .map_err(|error| format!("写入卡上临时文件失败：{error}"))?;
-    let backup = backup.keep();
+    let backup = backup.map(tempfile::TempDir::keep);
     for (index, file) in staged.into_iter().enumerate() {
-        let name = MODULE_FILES[index];
-        let result = verify_card().and_then(|()| {
-            file.persist(root.join(name))
+        let name = pending[index].0;
+        let destination = root.join(name);
+        let result = verify_card().and_then(|()| match file {
+            Some(file) => file
+                .persist(&destination)
                 .map(|_| ())
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.error.to_string()),
+            None => fs::remove_file(&destination).map_err(|error| error.to_string()),
         });
         if let Err(error) = result {
             let mut unrestored = Vec::new();
-            for (name, old) in MODULE_FILES[..index].iter().zip(&original).rev() {
+            for (name, old, _) in pending[..index].iter().rev().copied() {
                 let destination = root.join(name);
                 let restored = verify_card().is_ok()
                     && match old {
@@ -306,11 +328,12 @@ pub fn install_modules(
             } else {
                 format!("以下文件未能恢复：{}。", unrestored.join("、"))
             };
-            return Err(format!(
-                "更新 {name} 失败：{error}。{status}备份：{}",
-                backup.display()
-            ));
+            let location = backup
+                .as_ref()
+                .map(|path| format!("备份：{}", path.display()))
+                .unwrap_or_default();
+            return Err(format!("更新 {name} 失败：{error}。{status}{location}"));
         }
     }
-    Ok(Some(backup))
+    Ok(backup)
 }
