@@ -7,6 +7,7 @@ mod cube_fit;
 #[path = "zrv_engine/dng.rs"]
 mod dng;
 mod module_card;
+mod nlc;
 mod module_release;
 #[path = "zrv_engine/mov.rs"]
 mod mov;
@@ -435,6 +436,8 @@ pub fn run() {
             workbench::build_host_firmware,
             workbench::write_host_to_card,
             workbench::save_shutter_wav,
+            nlc::inspect_nlc,
+            nlc::export_nlc,
             workbench::inspect_zrv,
             workbench::inspect_zrv_movie,
             workbench::export_zrv,

@@ -10,6 +10,7 @@ import {
   AudioLines,
   BookOpen,
   Camera,
+  Clapperboard,
   Cpu,
   ExternalLink,
   Film,
@@ -36,6 +37,7 @@ import PhotoLutTool from "./PhotoLutTool.vue";
 import PixelShiftTool from "./PixelShiftTool.vue";
 import ShutterOptions from "./ShutterOptions.vue";
 import ToolGrid from "./ToolGrid.vue";
+import NlcTool from "./NlcTool.vue";
 import ZrvTool from "./ZrvTool.vue";
 import { shutterAudioAccept, shutterAudioPattern, useShutterAudio } from "./shutterWav";
 
@@ -65,6 +67,14 @@ const tools = [
     icon: Film,
     format: "ZRV",
     guide: "/blob/main/tools/zrv_cinemadng/README.md",
+  },
+  {
+    id: "nlc",
+    title: "N-Log 内录",
+    description: "查看 NLC 片段并导出带原始音轨的无损 MKV。",
+    icon: Clapperboard,
+    format: "NLC",
+    guide: "",
   },
   {
     id: "lut",
@@ -118,7 +128,7 @@ interface HostCardResult {
 const desktop = isTauri();
 const page = ref<Page>("overview");
 const currentTool = computed(() => tools.find((tool) => tool.id === page.value));
-const dedicatedTool = computed(() => page.value === "zrv" || page.value === "lut" ||
+const dedicatedTool = computed(() => page.value === "zrv" || page.value === "nlc" || page.value === "lut" ||
   page.value === "parsek" || page.value === "nefxRepair" || page.value === "pixelshift");
 const sidebarPreference = localStorage.getItem("ztools.sidebar-collapsed");
 const sidebarCollapsed = ref(sidebarPreference === null ? !isTauri() && matchMedia("(max-width: 490px)").matches : sidebarPreference === "true");
@@ -449,6 +459,7 @@ function openDocumentation(event: MouseEvent, path = "") {
       </div>
       <KeepAlive>
         <ZrvTool v-if="page === 'zrv'" :source-folder="toolCard?.root" />
+        <NlcTool v-else-if="page === 'nlc'" :source-folder="toolCard?.root" />
         <PhotoLutTool v-else-if="page === 'lut'" v-model:card-id="writeCardId" :cards="cards" :source-folder="toolCard?.root" />
         <NefTool v-else-if="page === 'parsek' || page === 'nefxRepair'" :key="page" :mode="page" :source-folder="toolCard?.root" />
         <PixelShiftTool v-else-if="page === 'pixelshift'" :source-folder="toolCard?.root" />

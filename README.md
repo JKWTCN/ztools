@@ -13,8 +13,11 @@ ztools 是 Nikon Z 7II 的桌面配套工具，用于生成宿主固件、安装
 | 宿主固件生成 | 使用用户提供的原厂 C 1.70 `Z7_2_0170.bin` 生成 `1.70-r5` 宿主和 JSON 校验报告。默认在原厂固件旁新建子文件夹，也可指定输出目录。宿主 BIN 可直接生成并写入卡根目录。 |
 | 电子快门声 | 导入 WAV、MP3、FLAC 等音频，选择单声道或双声道，调整增益并试听。输出取源音频的前 1 秒，格式为 48 kHz、16 位 PCM WAV。 |
 | ZRV 解析 | 读取 `.ZRV` 及续段，查看 RAW 视频信息，导出帧报告或 CinemaDNG 序列。支持按配套 MOV / MP4 的时间线导出。 |
+| N-Log 内录 | 从卡上的 `NLOG/` 或电脑导入单个 `.NLC`，检查片长和音轨，导出 FFV1 12 位 4:2:2 MKV。保留 48 kHz 双声道 PCM，缺失部分补静音。旧版无音轨片段也可读取。 |
 | 照片 3D LUT | 将 SDR `.cube` 转成相机用的同名 `.LUT` 和 `.Y3D` 文件对，可保存到电脑或直接写卡。 |
 | 像素偏移 | 用 Parsek 将 NEF 原片对齐并合成为 NEFX，检查和修复 NEFX 的 MakerNote 兼容性，或合成 DNG 并运行算法评估、性能测试和镜头校准。 |
+
+N-Log 片段信息可直接查看。导出 MKV 需要 FFmpeg，支持从 PATH 读取。Windows 也可以把 `ffmpeg.exe` 放在 `ztools.exe` 同一目录。在已安装 Homebrew 的 Mac 上运行 `brew install ffmpeg` 后重新选择片段即可。ztools 也会检查 `/opt/homebrew/bin/ffmpeg` 和 `/usr/local/bin/ffmpeg`。每个分段单独导出，不自动套用 LUT。
 
 ## 存储卡管理
 
