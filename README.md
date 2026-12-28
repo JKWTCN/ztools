@@ -1,24 +1,68 @@
-# Tauri + Vue + TypeScript
+# ztools
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+简体中文 · [English](README.en.md)
 
-## Recommended IDE Setup
+ztools 是 Nikon Z 7II 的桌面配套工具，用于生成宿主固件、安装和更新存储卡上的模块，以及转换相机用的图片、音频和色彩文件。工作台也提供 ZRV 和像素偏移素材的后期处理工具。 [Z7II Extensions](https://github.com/JKWTCN/z7ii-extensions)
 
-- [VS Code](https://code.visualstudio.com/) + [Vue - Official](https://marketplace.visualstudio.com/items?itemName=Vue.volar) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+## 工作台
 
-## Advanced pixel shift build requirements
+| 工具 | 用途 |
+| --- | --- |
+| 宿主固件生成 | 使用用户提供的原厂 C 1.70 `Z7_2_0170.bin` 生成 `1.70-r5` 宿主和 JSON 校验报告。默认在原厂固件旁新建子文件夹，也可指定输出目录。宿主 BIN 可直接生成并写入卡根目录。 |
+| 电子快门声 | 导入 WAV、MP3、FLAC 等音频，选择单声道或双声道，调整增益并试听。输出取源音频的前 1 秒，格式为 48 kHz、16 位 PCM WAV。 |
+| ZRV 解析 | 读取 `.ZRV` 及续段，查看 RAW 视频信息，导出帧报告或 CinemaDNG 序列。支持按配套 MOV / MP4 的时间线导出。 |
+| 照片 3D LUT | 将 SDR `.cube` 转成相机用的同名 `.LUT` 和 `.Y3D` 文件对，可保存到电脑或直接写卡。 |
+| 像素偏移 | 用 Parsek 将 NEF 原片对齐并合成为 NEFX，检查和修复 NEFX 的 MakerNote 兼容性，或合成 DNG 并运行算法评估、性能测试和镜头校准。 |
 
-For Windows builds, add MinGW-w64 `gcc` and `windres` with winpthreads to `PATH` alongside the Tauri prerequisites. Other platforms use the system C compiler. Cargo builds and embeds the pixel-shift helper from the vendored source.
+## 存储卡管理
 
-## Build on macOS
+插入可写的 FAT32 或 exFAT 存储卡后，在侧栏选择对应卡。空卡也可以直接安装模块。导入支持文件选择和拖放，确认写卡后会显示进度。替换同名文件时，ztools 会先将旧文件备份到电脑。
 
-Install the Xcode Command Line Tools, stable Rust, Node.js, and pnpm. From the repository root, run:
+| 分类 | 支持的操作 |
+| --- | --- |
+| 安装与更新 | 检查 GitHub 上的最新正式版并下载写卡，也可导入本地模块 ZIP 或包含四个模块 BIN 的文件夹。 |
+| 构图参考图 | 从 JPEG 或 PNG 导入，调整位置、缩放和旋转，再保存为相机使用的 RFG。卡上已有的 RFG 可重新编辑并保存回原槽位。 |
+| NP3 | 将兼容的 NP3 预设按原样导入 `CUSTOMPC/`，并管理已有的 `Z72NPCAL.BIN` 校准文件。 |
+| 电子快门声 | 试听卡上的音效，或将新音频转换后写入 `SHUTTER1.WAV` 至 `SHUTTER5.WAV` 中的指定槽位。 |
+| 照片 3D LUT | 将 SDR `.cube` 转换后写卡，或将已有的 `.LUT` / `.Y3D` 文件对导入 `LUT/`。 |
+
+机身使用 `1.70-r5` 宿主后，日常模块更新只需更新卡上的文件。首次安装宿主固件前，请阅读上游的刷机风险说明和安装步骤。 [Z7II Extensions 快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#简体中文)
+
+## 从源码构建
+
+准备稳定版 Rust、Node.js 22.12 或更高版本以及 pnpm 10。在仓库根目录安装依赖。平台相关依赖见 [Tauri 构建环境说明](https://v2.tauri.app/start/prerequisites/)。
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm tauri build
 ```
 
-To build one app for Apple Silicon and Intel, install both Rust targets and pass `--target universal-apple-darwin` to the build command.
+### Windows x64
 
-Connect a writable, camera-formatted FAT32 or exFAT card and allow access to removable volumes when macOS prompts. Card management uses the mounted card whether or not modules are already installed.
+使用 Rust MSVC 工具链，并准备 Microsoft C++ Build Tools 和 WebView2 Runtime。构建像素偏移工具还需要在 `PATH` 中提供 MinGW-w64 的 `gcc`、`windres` 和 winpthreads。
+
+```powershell
+pnpm tauri build --no-bundle
+```
+
+默认生成的免安装程序位于 `src-tauri/target/release/ztools.exe`。运行时需要 WebView2 Runtime。
+
+### macOS
+
+安装 Xcode Command Line Tools，然后构建当前架构的 `.app`。首次访问存储卡时，如果 macOS 提示访问可移动宗卷，请允许。
+
+```sh
+pnpm tauri build --bundles app
+```
+
+兼容 Apple Silicon 和 Intel 的通用版本可用以下命令构建。
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+pnpm tauri build --target universal-apple-darwin --bundles app
+```
+
+本地开发可运行 `pnpm tauri dev`。
+
+## 上游代码与第三方组件
+
+仓库内的构建器和图像处理组件保留了各自的许可证和来源说明。 [宿主固件生成器](src-tauri/vendor/host-builder) · [ZRV 工具](src-tauri/src/zrv_engine) · [照片处理](src-tauri/src/photo_engine) · [Parsek NEFX](src-tauri/vendor/parsek-nefx) · [高级像素偏移](src-tauri/vendor/pixelshift)
