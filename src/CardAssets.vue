@@ -6,8 +6,11 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw, Upload } from "@lucide/vue";
 import { lutName } from "./photoFiles";
+import FilePicker from "./FilePicker.vue";
 import ReferenceEditor from "./ReferenceEditor.vue";
+import ShutterOptions from "./ShutterOptions.vue";
 import { referenceBytes } from "./referenceImage";
+import { shutterAudioAccept, shutterAudioPattern, useShutterAudio } from "./shutterWav";
 
 export type AssetMode = "reference" | "np3" | "shutter" | "lut";
 
@@ -33,7 +36,6 @@ interface LutEntry {
 }
 
 type Change =
-  | { kind: "import"; slot: number; source: string }
   | { kind: "importData"; slot: number; data: Uint8Array }
   | { kind: "remove"; slot: number }
   | { kind: "import"; preview: string; table: string }
@@ -77,6 +79,9 @@ const pending = ref<Change | null>(null);
 const referenceInput = ref<HTMLInputElement | null>(null);
 const referenceSlot = ref<number | null>(null);
 const referenceEdit = shallowRef<{ slot: number; file: File } | null>(null);
+const shutterSlot = ref<number | null>(null);
+const shutterFile = ref<File | null>(null);
+const { channels, gain, output: shutterOutput, preview: shutterPreview, error: shutterError } = useShutterAudio(shutterFile);
 const busy = ref(false);
 const loaded = ref(false);
 const error = ref("");
@@ -151,16 +156,28 @@ async function run(task: () => Promise<void>) {
 
 onMounted(() => void run(readEntries));
 
-async function chooseSlot(slot: number) {
+function chooseSlot(slot: number) {
   if (props.mode === "reference") {
     referenceSlot.value = slot;
     referenceInput.value?.click();
     return;
   }
-  await run(async () => {
-    const source = await open({ title: t('选择快门音效'), filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
-    if (source) pending.value = { kind: "import", slot, source };
-  });
+  error.value = "";
+  result.value = "";
+  audition.value = null;
+  channels.value = 1;
+  gain.value = 0;
+  shutterSlot.value = slot;
+}
+
+function reviewShutter() {
+  if (shutterSlot.value === null || !shutterOutput.value) return;
+  pending.value = { kind: "importData", slot: shutterSlot.value, data: new Uint8Array(shutterOutput.value.wave) };
+}
+
+function closeShutterEditor() {
+  shutterSlot.value = null;
+  shutterFile.value = null;
 }
 
 async function selectReference() {
@@ -206,25 +223,22 @@ async function chooseCalibration() {
 async function chooseLut() {
   await run(async () => {
     const selected = await open({
-      title: t('同时选择同名的 LUT 和 Y3D 文件'),
+      title: t('选择一个 .cube 或一组同名的 .LUT 和 .Y3D'),
       multiple: true,
-      filters: [{ name: t('照片 3D LUT 文件对'), extensions: ["lut", "y3d"] }],
+      filters: [{ name: t('照片 3D LUT'), extensions: ["cube", "lut", "y3d"] }],
     });
-    if (!selected) return;
+    if (!selected?.length) return;
+    if (selected.length === 1 && /\.cube$/i.test(selected[0])) {
+      pending.value = { kind: "importCube", source: selected[0], name: lutName(selected[0]) };
+      return;
+    }
     const preview = selected.find((path) => path.toLowerCase().endsWith(".lut"));
     const table = selected.find((path) => path.toLowerCase().endsWith(".y3d"));
     if (selected.length !== 2 || !preview || !table ||
       filename(preview).slice(0, -4).toLowerCase() !== filename(table).slice(0, -4).toLowerCase()) {
-      throw new Error(t('请选择一组同名的 .LUT 和 .Y3D 文件。'));
+      throw new Error(t('选择一个 .cube 或一组同名的 .LUT 和 .Y3D'));
     }
     pending.value = { kind: "import", preview, table };
-  });
-}
-
-async function chooseCube() {
-  await run(async () => {
-    const source = await open({ title: t('选择要转换的 SDR 3D Cube'), filters: [{ name: "3D Cube", extensions: ["cube"] }] });
-    if (source) pending.value = { kind: "importCube", source, name: lutName(source) };
   });
 }
 
@@ -243,10 +257,15 @@ async function applyChange() {
   result.value = "";
   audition.value = null;
   await run(async () => {
-    const payload = change.kind === "importData" ? { kind: "importData", data: Array.from(change.data) } : change;
-    const args = { cardId: props.cardId, change: payload, ...("slot" in change ? { slot: change.slot } : {}) };
-    const backup = await invoke<string | null>(panel.value.change, args);
-    if (change.kind === "importData") referenceEdit.value = null;
+    const data = change.kind === "importData" ? Array.from(change.data) : null;
+    const args = { cardId: props.cardId, ...("slot" in change ? { slot: change.slot } : {}) };
+    const backup = change.kind === "importData" && props.mode === "shutter"
+      ? await invoke<string | null>("write_shutter_to_card", { ...args, data })
+      : await invoke<string | null>(panel.value.change, { ...args, change: data ? { kind: change.kind, data } : change });
+    if (change.kind === "importData") {
+      referenceEdit.value = null;
+      closeShutterEditor();
+    }
     const name = changeLabel(change);
     const message = writesFiles(change) ? t('已写入 {0}。', [name]) : t('已移出 {0}。', [name]);
     result.value = backup ? t('{0}备份位于 {1}', [message, backup]) : message;
@@ -271,12 +290,9 @@ function openConverterGuide() {
     <div class="card-section-heading">
       <h2>{{ t(panel.title) }}</h2>
       <div class="asset-actions">
-        <template v-if="mode === 'lut'">
-          <button type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseCube">
-            <Upload :size="15" /> {{ t('转换 .cube 并写卡') }}
-          </button>
-          <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseLut">{{ t('导入文件对') }}</button>
-        </template>
+        <button v-if="mode === 'lut'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseLut">
+          <Upload :size="15" /> {{ t('导入 .cube 或文件对') }}
+        </button>
         <button v-else-if="mode === 'np3'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseNp3">
           <Upload :size="15" /> {{ t('导入 NP3') }}
         </button>
@@ -296,8 +312,26 @@ function openConverterGuide() {
       v-if="referenceEdit" :file="referenceEdit.file" :slot="referenceEdit.slot" :disabled="busy || pending !== null"
       @choose="chooseSlot(referenceEdit.slot)" @cancel="referenceEdit = null" @save="reviewReference"
     />
+    <div v-if="shutterSlot !== null" class="shutter-editor">
+      <p>{{ t('转换快门声到 {0}', [slotName(shutterSlot)]) }}</p>
+      <FilePicker
+        v-model="shutterFile" :accept="shutterAudioAccept" :pattern="shutterAudioPattern"
+        :hint="t('选择或拖入 WAV、MP3、FLAC 等音频文件')" :disabled="busy || pending !== null"
+      />
+      <div class="form-fields shutter-fields">
+        <ShutterOptions v-model:channels="channels" v-model:gain="gain" :disabled="busy || pending !== null" />
+      </div>
+      <audio v-if="shutterPreview" :src="shutterPreview" controls preload="metadata" :aria-label="t('试听转换后的快门声')" />
+      <p v-if="shutterOutput?.clipped" class="file-error" role="status">{{ t('当前增益会造成削波，可调低增益。') }}</p>
+      <p v-if="shutterError" class="file-error" role="alert">{{ nativeMessage(shutterError) }}</p>
+      <p v-else-if="shutterFile && !shutterOutput" class="field-note" role="status">{{ t('正在转换音频…') }}</p>
+      <div v-if="!pending" class="card-actions shutter-fields">
+        <button type="button" class="card-button card-button-accent" :disabled="busy || !shutterOutput" @click="reviewShutter">{{ t('转换并写卡') }}</button>
+        <button type="button" class="card-button" :disabled="busy" @click="closeShutterEditor">{{ t('取消') }}</button>
+      </div>
+    </div>
     <p v-if="!loaded && busy" class="field-note" role="status">{{ t('正在读取存储卡…') }}</p>
-    <ul v-if="loaded && slotMode && !referenceEdit" class="asset-list">
+    <ul v-if="loaded && slotMode && !referenceEdit && shutterSlot === null" class="asset-list">
       <li v-for="item in slots" :key="item.slot">
         <div class="asset-info">
           <code>{{ slotName(item.slot) }}</code>
@@ -308,7 +342,7 @@ function openConverterGuide() {
         <div class="asset-actions">
           <button v-if="item.audio" type="button" class="card-button" :disabled="busy || pending !== null" @click="previewAudio(item.slot)">{{ t('试听') }}</button>
           <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseSlot(item.slot)">
-            {{ mode === 'reference' ? (item.present ? t('替换图片…') : t('导入图片…')) : (item.present ? t('替换') : t('导入')) }}
+            {{ mode === 'reference' ? (item.present ? t('替换图片…') : t('导入图片…')) : (item.present ? t('替换音频…') : t('导入音频…')) }}
           </button>
           <button v-if="item.present" type="button" class="card-button" :disabled="busy || pending !== null" @click="pending = { kind: 'remove', slot: item.slot }">{{ t('移出') }}</button>
         </div>
@@ -374,4 +408,6 @@ function openConverterGuide() {
 .asset-preview audio { margin-top: 0; height: 34px; }
 .converter-link { margin-top: 8px; padding-left: 0; }
 .asset-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+.shutter-editor > p:first-child { margin: 12px 0 8px; font-size: 13px; }
+.shutter-fields { margin-top: 10px; }
 </style>

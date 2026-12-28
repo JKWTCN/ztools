@@ -33,9 +33,10 @@ import { confirmCardWrite } from "./cardOutput";
 import NefTool from "./NefTool.vue";
 import PhotoLutTool from "./PhotoLutTool.vue";
 import PixelShiftTool from "./PixelShiftTool.vue";
+import ShutterOptions from "./ShutterOptions.vue";
 import ToolGrid from "./ToolGrid.vue";
 import ZrvTool from "./ZrvTool.vue";
-import { convertShutterWav } from "./shutterWav";
+import { shutterAudioAccept, shutterAudioPattern, useShutterAudio } from "./shutterWav";
 
 const guideUrl = "https://github.com/JKWTCN/z7ii-extensions";
 
@@ -134,8 +135,7 @@ const hostResult = ref<HostResult | null>(null);
 const hostCardResult = ref("");
 const shutterFile = ref<File | null>(null);
 const slot = ref(1);
-const channels = ref<"mono" | "stereo">("mono");
-const soundPreview = ref("");
+const { channels, gain, output: shutterOutput, preview: soundPreview, error: shutterDecodeError } = useShutterAudio(shutterFile);
 const savingShutter = ref(false);
 const shutterResult = ref("");
 const shutterError = ref("");
@@ -226,27 +226,22 @@ watch(appearance, async (preference, _, onCleanup) => {
   }
 }, { immediate: true });
 
-watch(shutterFile, (file, _, onCleanup) => {
-  const url = file ? URL.createObjectURL(file) : "";
-  soundPreview.value = url;
+watch([shutterFile, channels, gain], () => {
   shutterResult.value = "";
   shutterError.value = "";
-  if (url) onCleanup(() => URL.revokeObjectURL(url));
 });
 
 async function saveShutter(toCard = false) {
-  const file = shutterFile.value;
+  const wave = shutterOutput.value?.wave;
   const card = toCard ? writeCard.value : undefined;
-  if (!file || savingShutter.value || (toCard && !card)) return;
+  if (!wave || savingShutter.value || (toCard && !card)) return;
   const selectedSlot = slot.value;
   const name = `SHUTTER${selectedSlot}.WAV`;
-  const channelCount = channels.value === "mono" ? 1 : 2;
   savingShutter.value = true;
   shutterResult.value = "";
   shutterError.value = "";
   try {
     if (card && !await confirmCardWrite(card, name)) return;
-    const wave = await convertShutterWav(file, channelCount);
     if (card) {
       const backup = await invoke<string | null>("write_shutter_to_card", {
         cardId: card.id, slot: selectedSlot, data: Array.from(new Uint8Array(wave)),
@@ -538,10 +533,7 @@ function openDocumentation(event: MouseEvent, path = "") {
                 <span class="file-caption"><strong>{{ t('选择原厂固件') }}</strong><small>{{ firmwareFile || 'Nikon Z 7 II C 1.70 · Z7_2_0170.bin' }}</small></span>
                 <span class="browse-button">{{ t('浏览…') }}</span>
               </button>
-              <template v-else>
-                <FilePicker v-model="shutterFile" accept=".wav,.mp3,.flac,.m4a,.ogg,.aac,.opus,.aif,.aiff" :pattern="/\.(wav|mp3|flac|m4a|ogg|aac|opus|aif|aiff)$/i" :hint="t('选择或拖入 WAV、MP3、FLAC 等音频文件')" />
-                <audio v-if="soundPreview" :src="soundPreview" controls preload="metadata" :aria-label="t('试听源音频')" />
-              </template>
+              <FilePicker v-else v-model="shutterFile" :accept="shutterAudioAccept" :pattern="shutterAudioPattern" :hint="t('选择或拖入 WAV、MP3、FLAC 等音频文件')" :disabled="savingShutter" />
             </section>
 
             <section v-if="desktop" class="form-section" aria-labelledby="tool-card-target">
@@ -565,18 +557,15 @@ function openDocumentation(event: MouseEvent, path = "") {
               <template v-else>
                 <div class="form-fields">
                   <label>{{ t('卡上文件名') }}
-                    <select v-model="slot">
+                    <select v-model="slot" :disabled="savingShutter">
                       <option v-for="number in 5" :key="number" :value="number">SHUTTER{{ number }}.WAV</option>
                     </select>
                   </label>
-                  <label>{{ t('声道') }}
-                    <select v-model="channels">
-                      <option value="mono">{{ t('单声道') }}</option>
-                      <option value="stereo">{{ t('双声道') }}</option>
-                    </select>
-                  </label>
+                  <ShutterOptions v-model:channels="channels" v-model:gain="gain" :disabled="savingShutter" />
                 </div>
                 <p class="field-note">{{ t('取源音频前 1 秒，输出 48 kHz、16 位 PCM WAV。') }}</p>
+                <audio v-if="soundPreview" :src="soundPreview" controls preload="metadata" :aria-label="t('试听转换后的快门声')" />
+                <p v-if="shutterOutput?.clipped" class="tool-error" role="status">{{ t('当前增益会造成削波，可调低增益。') }}</p>
               </template>
             </section>
 
@@ -609,12 +598,13 @@ function openDocumentation(event: MouseEvent, path = "") {
             </div>
             <div v-else class="form-footer">
               <div class="tool-feedback">
-                <p v-if="shutterError" class="tool-error" role="alert">{{ nativeMessage(shutterError) }}</p>
+                <p v-if="shutterError || shutterDecodeError" class="tool-error" role="alert">{{ nativeMessage(shutterError || shutterDecodeError) }}</p>
+                <p v-else-if="shutterFile && !shutterOutput" role="status">{{ t('正在转换音频…') }}</p>
                 <p v-else-if="shutterResult" role="status">{{ shutterResult }}</p>
               </div>
               <div class="tool-actions">
-                <button type="button" class="card-button" :disabled="!shutterFile || savingShutter" @click="saveShutter()">{{ t('保存 WAV…') }}</button>
-                <button v-if="desktop" type="button" class="primary-button" :disabled="!writeCard || !shutterFile || savingShutter" @click="saveShutter(true)">
+                <button type="button" class="card-button" :disabled="!shutterOutput || savingShutter" @click="saveShutter()">{{ t('保存 WAV…') }}</button>
+                <button v-if="desktop" type="button" class="primary-button" :disabled="!writeCard || !shutterOutput || savingShutter" @click="saveShutter(true)">
                   <ArrowDownToLine :size="17" /> {{ savingShutter ? t('处理中…') : t('转换并写卡') }}
                 </button>
               </div>

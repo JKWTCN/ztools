@@ -4,12 +4,12 @@ import { ref, useTemplateRef } from "vue";
 import { FileCheck, Upload } from "@lucide/vue";
 
 const file = defineModel<File | null>({ required: true });
-const props = defineProps<{ accept?: string; pattern: RegExp; hint: string }>();
+const props = defineProps<{ accept?: string; pattern: RegExp; hint: string; disabled?: boolean }>();
 const input = useTemplateRef<HTMLInputElement>("input");
 const error = ref("");
 
 function select(candidate?: File) {
-  if (!candidate) return;
+  if (!candidate || props.disabled) return;
   if (!props.pattern.test(candidate.name)) {
     error.value = t('文件格式不受支持，请选择符合要求的文件。');
     return;
@@ -31,6 +31,7 @@ function onChange(event: Event) {
     <button
       type="button"
       class="file-drop"
+      :disabled="disabled"
       @click="input?.click()"
       @dragover.prevent
       @drop.prevent="select($event.dataTransfer?.files[0])"
