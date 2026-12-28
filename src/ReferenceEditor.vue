@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { onUnmounted, reactive, ref, shallowRef, watch } from "vue";
-import { decodeReferenceImage, encodeReference, referenceHeight, referenceWidth } from "./referenceImage";
+import { computed, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
+import { decodeReference, decodeReferenceImage, encodeReference, referenceHeight, referenceWidth } from "./referenceImage";
 import { nativeMessage, t } from "./i18n";
 
-const props = defineProps<{ file: File; slot: number; disabled?: boolean }>();
+const props = defineProps<{ source: File | ArrayBuffer; slot: number; disabled?: boolean }>();
 const emit = defineEmits<{ choose: []; cancel: []; save: [data: Uint8Array] }>();
+const filename = computed(() => props.source instanceof File ? props.source.name : `Z72REF${props.slot}.RFG`);
 const canvas = ref<HTMLCanvasElement | null>(null);
-const image = shallowRef<ImageBitmap | HTMLImageElement | null>(null);
+const image = shallowRef<ImageBitmap | HTMLImageElement | HTMLCanvasElement | null>(null);
 const loading = ref(false);
 const error = ref("");
 const view = reactive({ x: 0, y: 0, width: 0, height: 0, scale: 1, degrees: 0 });
@@ -25,7 +26,18 @@ function reset() {
   });
 }
 
-watch(() => props.file, async (file, _, onCleanup) => {
+function referenceCanvas(data: ArrayBuffer) {
+  const pixels = decodeReference(data);
+  const source = document.createElement("canvas");
+  source.width = referenceWidth;
+  source.height = referenceHeight;
+  const context = source.getContext("2d");
+  if (!context) throw new Error(t('无法打开构图预览。'));
+  context.putImageData(new ImageData(pixels, referenceWidth, referenceHeight), 0, 0);
+  return source;
+}
+
+watch(() => props.source, async (source, _, onCleanup) => {
   let cancelled = false;
   onCleanup(() => { cancelled = true; });
   closeImage(image.value);
@@ -34,7 +46,7 @@ watch(() => props.file, async (file, _, onCleanup) => {
   error.value = "";
   loading.value = true;
   try {
-    const decoded = await decodeReferenceImage(file);
+    const decoded = source instanceof File ? await decodeReferenceImage(source) : referenceCanvas(source);
     if (cancelled) {
       closeImage(decoded);
       return;
@@ -123,6 +135,11 @@ function rotate(amount: number) {
 function save() {
   const context = canvas.value?.getContext("2d", { willReadFrequently: true });
   if (!context || !image.value || props.disabled) return;
+  if (props.source instanceof ArrayBuffer && view.scale === 1 && view.degrees === 0 &&
+      view.x === referenceWidth / 2 && view.y === referenceHeight / 2) {
+    emit("save", new Uint8Array(props.source));
+    return;
+  }
   render();
   emit("save", encodeReference(context.getImageData(0, 0, referenceWidth, referenceHeight).data));
 }
@@ -132,7 +149,7 @@ function save() {
   <section class="reference-editor" aria-labelledby="reference-edit-heading">
     <div class="reference-controls">
       <h3 id="reference-edit-heading">{{ t('编辑构图参考图 · 槽位 {0}', [slot]) }}</h3>
-      <p class="field-note reference-filename" :title="file.name">{{ file.name }}</p>
+      <p class="field-note reference-filename" :title="filename">{{ filename }}</p>
       <p v-if="loading" class="field-note" role="status">{{ t('正在读取图片…') }}</p>
       <p v-if="error" class="file-error" role="alert">{{ nativeMessage(error) }}</p>
       <fieldset :disabled="disabled || !image">

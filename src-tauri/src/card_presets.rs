@@ -62,6 +62,17 @@ pub fn list_references(card: &Card) -> Vec<ReferenceSlot> {
         .collect()
 }
 
+pub fn read_reference(card: &Card, slot: u32) -> Result<Vec<u8>, String> {
+    if !(1..=6).contains(&slot) {
+        return Err("构图参考图槽位必须是 1 至 6。".into());
+    }
+    let data = read_media(&card.path().join(reference_name(slot)), REFERENCE_BYTES)?;
+    if !reference_header(&data, data.len() as u64) {
+        return Err("文件不是 Z7II Extensions 支持的 360×240 RFG 参考图。".into());
+    }
+    Ok(data)
+}
+
 pub fn change_reference(
     card: &Card,
     backup: &Path,

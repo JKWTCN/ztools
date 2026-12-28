@@ -78,7 +78,7 @@ const luts = ref<LutEntry[]>([]);
 const pending = ref<Change | null>(null);
 const referenceInput = ref<HTMLInputElement | null>(null);
 const referenceSlot = ref<number | null>(null);
-const referenceEdit = shallowRef<{ slot: number; file: File } | null>(null);
+const referenceEdit = shallowRef<{ slot: number; source: File | ArrayBuffer } | null>(null);
 const shutterSlot = ref<number | null>(null);
 const shutterFile = ref<File | null>(null);
 const { channels, gain, output: shutterOutput, preview: shutterPreview, error: shutterError } = useShutterAudio(shutterFile);
@@ -197,8 +197,16 @@ async function selectReference() {
       referenceEdit.value = null;
     });
   } else {
-    referenceEdit.value = { slot, file };
+    referenceEdit.value = { slot, source: file };
   }
+}
+
+async function editReference(slot: number) {
+  result.value = "";
+  await run(async () => {
+    const source = await invoke<ArrayBuffer>("read_card_reference", { cardId: props.cardId, slot });
+    referenceEdit.value = { slot, source };
+  });
 }
 
 function reviewReference(data: Uint8Array) {
@@ -309,7 +317,7 @@ function openConverterGuide() {
       accept="image/jpeg,image/png,.jpg,.jpeg,.png,.rfg" hidden @change="selectReference"
     />
     <ReferenceEditor
-      v-if="referenceEdit" :file="referenceEdit.file" :slot="referenceEdit.slot" :disabled="busy || pending !== null"
+      v-if="referenceEdit" :source="referenceEdit.source" :slot="referenceEdit.slot" :disabled="busy || pending !== null"
       @choose="chooseSlot(referenceEdit.slot)" @cancel="referenceEdit = null" @save="reviewReference"
     />
     <div v-if="shutterSlot !== null" class="shutter-editor">
@@ -340,6 +348,7 @@ function openConverterGuide() {
           <small v-else>{{ item.present ? t('格式无效') : t('空槽') }}</small>
         </div>
         <div class="asset-actions">
+          <button v-if="mode === 'reference' && item.valid" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="editReference(item.slot)">{{ t('编辑…') }}</button>
           <button v-if="item.audio" type="button" class="card-button" :disabled="busy || pending !== null" @click="previewAudio(item.slot)">{{ t('试听') }}</button>
           <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseSlot(item.slot)">
             {{ mode === 'reference' ? (item.present ? t('替换图片…') : t('导入图片…')) : (item.present ? t('替换音频…') : t('导入音频…')) }}

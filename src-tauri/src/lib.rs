@@ -25,7 +25,7 @@ use card_media::{
 };
 use card_presets::{
     Np3Assets, ReferenceSlot, change_calibration, change_reference, import_np3, list_np3,
-    list_references, remove_np3, write_reference,
+    list_references, read_reference, remove_np3, write_reference,
 };
 use module_card::{
     CARD_WRITE, Card, current_card, install_modules, installed_version, mounted_cards,
@@ -136,6 +136,11 @@ async fn write_shutter_to_card(
 #[tauri::command]
 async fn read_card_references(card_id: String) -> Result<Vec<ReferenceSlot>, String> {
     card_task(move || Ok(list_references(&current_card(&card_id)?))).await
+}
+
+#[tauri::command]
+async fn read_card_reference(card_id: String, slot: u32) -> Result<Response, String> {
+    card_task(move || Ok(Response::new(read_reference(&current_card(&card_id)?, slot)?))).await
 }
 
 #[derive(Deserialize)]
@@ -413,6 +418,7 @@ pub fn run() {
             list_cards,
             read_module_version,
             read_card_references,
+            read_card_reference,
             change_card_reference,
             read_card_np3,
             change_card_np3,
