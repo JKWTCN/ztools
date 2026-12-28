@@ -13,6 +13,64 @@ use std::{
     },
 };
 use tauri::{State, ipc::Channel};
+use z7ii_host_builder::firmware::{self, BuildError, Stage};
+
+#[derive(Serialize)]
+pub struct HostResult {
+    firmware: PathBuf,
+    report: PathBuf,
+    sha256: String,
+}
+
+#[tauri::command]
+pub async fn build_host_firmware(
+    source: PathBuf,
+    folder: PathBuf,
+    progress: Channel<&'static str>,
+) -> Result<HostResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        build_host(&source, &folder, |stage| {
+            let _ = progress.send(match stage {
+                Stage::Reading => "正在读取原厂固件…",
+                Stage::Checking => "正在校验原厂固件…",
+                Stage::Patching => "正在应用主、副 E6 宿主补丁…",
+                Stage::Packing => "正在生成升级包…",
+                Stage::Verifying => "正在校验生成结果…",
+                Stage::Writing => "正在写入升级包和报告…",
+            });
+        })
+    })
+    .await
+    .map_err(|error| format!("宿主固件生成中断：{error}"))?
+}
+
+fn build_host(
+    source: &Path,
+    folder: &Path,
+    progress: impl FnMut(Stage),
+) -> Result<HostResult, String> {
+    let output = folder.join("Z7_2_0170.bin");
+    firmware::build(source, &output, progress)
+        .map(|report| HostResult {
+            firmware: report.output,
+            report: report.manifest,
+            sha256: report.sha256,
+        })
+        .map_err(|error| match error {
+            BuildError::InvalidInput => {
+                "原厂固件校验失败。请选择尼康 Z 7II C 1.70 原版升级包 Z7_2_0170.bin。".into()
+            }
+            BuildError::InvalidContainer => "原厂固件容器校验失败。".into(),
+            BuildError::InvalidMaster => "主 E6 宿主补丁校验失败。".into(),
+            BuildError::InvalidSlave => "副 E6 宿主补丁校验失败。".into(),
+            BuildError::InvalidPackage => "生成的升级包未通过校验。".into(),
+            BuildError::OutputExists(path) => format!(
+                "固件或校验报告已存在，请选择另一个输出文件夹。{}",
+                path.display()
+            ),
+            BuildError::Io(error) => format!("无法读取或保存固件文件：{error}"),
+        })
+}
 
 #[tauri::command]
 pub async fn save_shutter_wav(path: PathBuf, data: Vec<u8>) -> Result<(), String> {

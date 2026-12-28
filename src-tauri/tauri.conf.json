@@ -30,7 +30,9 @@
     "targets": "all",
     "resources": [
       "src/zrv_engine/LICENSE",
-      "src/zrv_engine/NOTICE"
+      "src/zrv_engine/NOTICE",
+      "vendor/host-builder/LICENSE",
+      "vendor/host-builder/NOTICE"
     ],
     "icon": [
       "icons/32x32.png",

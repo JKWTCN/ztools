@@ -156,19 +156,6 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 
 .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
-.preview-label {
-  align-self: flex-start;
-  flex-shrink: 0;
-  margin-left: auto;
-  padding: 5px 9px;
-  border: 1px solid #e8e2f7;
-  border-radius: 6px;
-  background: #f5f1fc;
-  color: #5943a3;
-  font-size: 11px;
-  font-weight: 650;
-}
-
 .main-content { width: 100%; min-height: 0; overflow: auto; padding: 28px 30px 30px; }
 .main-content > * { max-width: 1150px; margin-inline: auto; }
 
@@ -391,7 +378,7 @@ audio { display: block; width: min(100%, 360px); height: 42px; margin-top: 12px;
 .output-details { display: grid; gap: 8px; margin: 0; }
 .output-details div { display: grid; grid-template-columns: 82px 1fr; gap: 8px; font-size: 13px; }
 .output-details dt { color: var(--muted); }
-.output-details dd { margin: 0; }
+.output-details dd { margin: 0; overflow-wrap: anywhere; }
 .form-fields { display: flex; align-items: start; flex-wrap: wrap; gap: 12px; }
 .form-fields label { display: grid; gap: 6px; max-width: 100%; color: #48445d; font-size: 13px; }
 select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd9ea; border-radius: 6px; background: var(--surface); color: inherit; }
@@ -438,8 +425,8 @@ select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd
 [data-appearance="dark"] :is(.nav-label, .nav-item:not(:hover, [aria-current]), .app-version, .form-fields label, .documentation) { color: var(--muted); }
 [data-appearance="dark"] :is(.documentation-text strong, .file-caption strong) { color: #f0edf9; }
 [data-appearance="dark"] :is(.app-version, .browse-button, select) { border-color: var(--border); }
-[data-appearance="dark"] :is(.profile-icon, .documentation-icon, .preview-label) { background: var(--nav-active); color: var(--nav-active-text); }
-[data-appearance="dark"] :is(.format, .preview-label) { border-color: var(--border); }
+[data-appearance="dark"] :is(.profile-icon, .documentation-icon) { background: var(--nav-active); color: var(--nav-active-text); }
+[data-appearance="dark"] .format { border-color: var(--border); }
 [data-appearance="dark"] .format { background: #2e2a40; color: #cdc6dc; }
 [data-appearance="dark"] .firmware { --tool-bg: #392d55; --tool-color: #c6afff; }
 [data-appearance="dark"] .shutter { --tool-bg: #1c3a37; --tool-color: #83d9c7; }

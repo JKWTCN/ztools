@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ArrowDownToLine,
@@ -10,10 +10,10 @@ import {
   AudioLines,
   BookOpen,
   Camera,
-  CircleHelp,
   Cpu,
   ExternalLink,
   Film,
+  FolderOpen,
   HardDrive,
   LayoutGrid,
   Menu,
@@ -60,6 +60,13 @@ type ToolId = (typeof tools)[number]["id"];
 type Page = "overview" | "settings" | "card" | ToolId;
 type Appearance = "light" | "dark";
 
+interface HostResult {
+  firmware: string;
+  report: string;
+  sha256: string;
+}
+
+const desktop = isTauri();
 const page = ref<Page>("overview");
 const currentTool = computed(() => tools.find((tool) => tool.id === page.value));
 const sidebarPreference = localStorage.getItem("ztools.sidebar-collapsed");
@@ -67,7 +74,12 @@ const sidebarCollapsed = ref(sidebarPreference === null ? !isTauri() && matchMed
 const sidebarAction = computed(() => sidebarCollapsed.value ? "展开侧栏" : "折叠侧栏");
 const appearance = ref<Appearance>(localStorage.getItem("ztools.appearance") === "dark" ? "dark" : "light");
 const titleBarError = ref(false);
-const firmwareFile = ref<File | null>(null);
+const firmwareFile = ref("");
+const firmwareFolder = ref("");
+const hostBusy = ref(false);
+const hostStatus = ref("");
+const hostError = ref("");
+const hostResult = ref<HostResult | null>(null);
 const shutterFile = ref<File | null>(null);
 const slot = ref(1);
 const channels = ref<"mono" | "stereo">("mono");
@@ -166,6 +178,46 @@ async function saveShutter() {
     shutterError.value = error instanceof Error ? error.message : String(error);
   } finally {
     savingShutter.value = false;
+  }
+}
+
+async function chooseFirmwarePath(which: "source" | "folder") {
+  hostBusy.value = true;
+  hostError.value = "";
+  try {
+    const path = which === "source"
+      ? await open({ title: "选择原厂 Nikon Z 7 II C 1.70 固件", filters: [{ name: "固件 BIN", extensions: ["bin"] }] })
+      : await open({ title: "选择宿主固件输出文件夹", directory: true });
+    if (!path) return;
+    if (which === "source") firmwareFile.value = path;
+    else firmwareFolder.value = path;
+    hostResult.value = null;
+  } catch (error) {
+    hostError.value = String(error);
+  } finally {
+    hostBusy.value = false;
+  }
+}
+
+async function buildHost() {
+  if (!firmwareFile.value || !firmwareFolder.value || hostBusy.value) return;
+  hostBusy.value = true;
+  hostStatus.value = "正在准备生成宿主固件…";
+  hostError.value = "";
+  hostResult.value = null;
+  try {
+    const progress = new Channel<string>();
+    progress.onmessage = (stage) => { hostStatus.value = stage; };
+    hostResult.value = await invoke<HostResult>("build_host_firmware", {
+      source: firmwareFile.value,
+      folder: firmwareFolder.value,
+      progress,
+    });
+  } catch (error) {
+    hostError.value = String(error);
+  } finally {
+    hostStatus.value = "";
+    hostBusy.value = false;
   }
 }
 
@@ -342,13 +394,16 @@ function openDocumentation(event: MouseEvent, path = "") {
           <div class="tool-heading" :class="currentTool.id">
             <span class="tool-icon"><component :is="currentTool.icon" :size="25" :stroke-width="1.7" /></span>
             <div><h1>{{ currentTool.title }}</h1><p>{{ currentTool.description }}</p></div>
-            <span v-if="page === 'firmware'" class="preview-label">界面预览</span>
           </div>
 
           <div class="tool-form">
             <section class="form-section" aria-labelledby="input-title">
               <h2 id="input-title">源文件</h2>
-              <FilePicker v-if="page === 'firmware'" v-model="firmwareFile" accept=".bin" :pattern="/\.bin$/i" hint="选择或拖入尼康原厂 Z7_2_0170.bin" />
+              <button v-if="page === 'firmware'" type="button" class="file-drop" :disabled="!desktop || hostBusy" @click="chooseFirmwarePath('source')">
+                <FolderOpen :size="21" :stroke-width="1.8" />
+                <span class="file-caption"><strong>选择原厂固件</strong><small>{{ firmwareFile || 'Nikon Z 7 II C 1.70 · Z7_2_0170.bin' }}</small></span>
+                <span class="browse-button">浏览…</span>
+              </button>
               <template v-else>
                 <FilePicker v-model="shutterFile" accept=".wav,.mp3,.flac,.m4a,.ogg,.aac,.opus,.aif,.aiff" :pattern="/\.(wav|mp3|flac|m4a|ogg|aac|opus|aif|aiff)$/i" hint="选择或拖入 WAV、MP3、FLAC 等音频文件" />
                 <audio v-if="soundPreview" :src="soundPreview" controls preload="metadata" aria-label="试听源音频" />
@@ -358,10 +413,12 @@ function openDocumentation(event: MouseEvent, path = "") {
             <section class="form-section output-section" aria-labelledby="output-title">
               <h2 id="output-title">输出设置</h2>
               <template v-if="page === 'firmware'">
-                <dl class="output-details">
-                  <div><dt>宿主版本</dt><dd>1.70-r5</dd></div>
-                  <div><dt>输出文件</dt><dd>Z7_2_0170.bin 和 JSON 校验报告</dd></div>
-                </dl>
+                <button type="button" class="file-drop" :disabled="!desktop || hostBusy" @click="chooseFirmwarePath('folder')">
+                  <FolderOpen :size="21" :stroke-width="1.8" />
+                  <span class="file-caption"><strong>选择输出文件夹</strong><small>{{ firmwareFolder || 'Z7_2_0170.bin 和 JSON 校验报告' }}</small></span>
+                  <span class="browse-button">浏览…</span>
+                </button>
+                <p class="field-note">宿主版本 1.70-r5</p>
               </template>
               <template v-else>
                 <div class="form-fields">
@@ -381,9 +438,23 @@ function openDocumentation(event: MouseEvent, path = "") {
               </template>
             </section>
 
+            <section v-if="page === 'firmware' && hostResult" class="form-section" aria-labelledby="host-result">
+              <h2 id="host-result">生成结果</h2>
+              <dl class="output-details">
+                <div><dt>宿主固件</dt><dd>{{ hostResult.firmware }}</dd></div>
+                <div><dt>校验报告</dt><dd>{{ hostResult.report }}</dd></div>
+                <div><dt>SHA-256</dt><dd>{{ hostResult.sha256 }}</dd></div>
+              </dl>
+            </section>
             <div v-if="page === 'firmware'" class="form-footer">
-              <p><CircleHelp :size="16" /> 当前为界面预览，处理功能待接入。</p>
-              <button type="button" class="primary-button" disabled><ArrowDownToLine :size="17" /> 生成宿主固件</button>
+              <div class="tool-feedback">
+                <p v-if="!desktop">请在 ztools 桌面应用中生成宿主固件。</p>
+                <p v-else-if="hostError" class="tool-error" role="alert">{{ hostError }}</p>
+                <p v-else-if="hostStatus || hostResult" role="status">{{ hostStatus || '宿主固件已生成。' }}</p>
+              </div>
+              <button type="button" class="primary-button" :disabled="!desktop || !firmwareFile || !firmwareFolder || hostBusy" @click="buildHost">
+                <ArrowDownToLine :size="17" /> 生成宿主固件
+              </button>
             </div>
             <div v-else class="form-footer">
               <div class="tool-feedback">

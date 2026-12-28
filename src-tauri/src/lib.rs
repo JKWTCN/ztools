@@ -296,6 +296,7 @@ pub fn run() {
             change_card_lut,
             check_module_update,
             update_card_modules,
+            workbench::build_host_firmware,
             workbench::save_shutter_wav,
             workbench::inspect_zrv,
             workbench::export_zrv,
