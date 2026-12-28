@@ -63,6 +63,10 @@ pnpm tauri build --target universal-apple-darwin --bundles app
 
 本地开发可运行 `pnpm tauri dev`。
 
+### GitHub Actions
+
+`Build ztools` 工作流会在推送到 `main` 或提交针对 `main` 的拉取请求时运行，也可以在 GitHub 的 **Actions** 页面手动运行。构建完成后，可从运行记录的 **Artifacts** 下载 Windows x64 免安装包和适用于 Apple Silicon 与 Intel 的 macOS 通用应用包。 [构建工作流](.github/workflows/build.yml)
+
 ## 上游代码与第三方组件
 
 仓库内的构建器和图像处理组件保留了各自的许可证和来源说明。 [宿主固件生成器](src-tauri/vendor/host-builder) · [ZRV 工具](src-tauri/src/zrv_engine) · [照片处理](src-tauri/src/photo_engine) · [Parsek NEFX](src-tauri/vendor/parsek-nefx) · [高级像素偏移](src-tauri/vendor/pixelshift)

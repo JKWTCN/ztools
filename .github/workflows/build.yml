@@ -1,0 +1,109 @@
+name: Build ztools
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows x64
+            runner: windows-2025
+          - platform: macOS Universal
+            runner: macos-15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Set up MSYS2 UCRT64
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-winpthreads
+
+      - name: Set up Windows toolchain
+        if: runner.os == 'Windows'
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $toolchain = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin'
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $toolchain -Encoding utf8
+          rustup default stable-x86_64-pc-windows-msvc
+
+      - name: Set up macOS toolchain
+        if: runner.os == 'macOS'
+        run: |
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and stage Windows portable app
+        if: runner.os == 'Windows'
+        run: |
+          pnpm tauri build --ci --no-bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $staging = Join-Path $env:RUNNER_TEMP 'ztools-windows-x64'
+          New-Item -ItemType Directory -Path $staging -Force | Out-Null
+          Copy-Item -LiteralPath 'src-tauri/target/release/ztools.exe' -Destination $staging
+
+          $config = Get-Content -LiteralPath 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
+          $notices = Join-Path $staging 'licenses'
+          foreach ($resource in $config.bundle.resources) {
+            $destination = Join-Path $notices ($resource.TrimEnd('/'))
+            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path 'src-tauri' $resource) -Destination $destination -Recurse
+          }
+
+      - name: Upload Windows portable app
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ztools-windows-x64
+          path: ${{ runner.temp }}/ztools-windows-x64/
+          if-no-files-found: error
+
+      - name: Build and archive macOS universal app
+        if: runner.os == 'macOS'
+        run: |
+          pnpm tauri build --ci --target universal-apple-darwin --bundles app
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle/macos/ztools.app
+          lipo -verify_arch arm64 x86_64 "$bundle/Contents/MacOS/ztools"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "$RUNNER_TEMP/ztools-macos-universal.zip"
+
+      - name: Upload macOS universal app
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/ztools-macos-universal.zip
+          archive: false
+          if-no-files-found: error

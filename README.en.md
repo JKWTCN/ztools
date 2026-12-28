@@ -63,6 +63,10 @@ pnpm tauri build --target universal-apple-darwin --bundles app
 
 Run `pnpm tauri dev` for local development.
 
+### GitHub Actions
+
+The `Build ztools` workflow runs on pushes to `main` and on pull requests targeting `main`. You can also run it manually from the **Actions** tab. Download the Windows x64 portable package and the universal macOS app for Apple Silicon and Intel from the workflow run's **Artifacts** section. [Build workflow](.github/workflows/build.yml)
+
 ## Upstream code and third-party components
 
 Vendored build and image-processing components retain their respective licenses and attribution notices. [Host firmware builder](src-tauri/vendor/host-builder) · [ZRV tools](src-tauri/src/zrv_engine) · [Photo processing](src-tauri/src/photo_engine) · [Parsek NEFX](src-tauri/vendor/parsek-nefx) · [Advanced pixel shift](src-tauri/vendor/pixelshift)
