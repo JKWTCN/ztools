@@ -15,6 +15,8 @@
   --nav-hover-text: #352867;
   --nav-active: #e7e1fa;
   --nav-active-text: #513ab4;
+  --scroll-thumb: #828094;
+  --scroll-thumb-hover: #68667c;
 }
 
 * { box-sizing: border-box; }
@@ -159,6 +161,24 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 
 .main-content { width: 100%; min-height: 0; overflow: auto; padding: 28px 30px 30px; }
 .main-content > * { max-width: 1150px; margin-inline: auto; }
+
+:is(.sidebar, .main-content, .tool-file-list, .tool-log)::-webkit-scrollbar { width: 6px; height: 6px; }
+:is(.sidebar, .main-content, .tool-file-list, .tool-log)::-webkit-scrollbar-track,
+:is(.sidebar, .main-content, .tool-file-list, .tool-log)::-webkit-scrollbar-corner { background: transparent; }
+:is(.sidebar, .main-content, .tool-file-list, .tool-log)::-webkit-scrollbar-button { display: none; }
+:is(.sidebar, .main-content, .tool-file-list, .tool-log)::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--scroll-thumb) padding-box;
+}
+:is(.sidebar, .main-content, .tool-file-list, .tool-log)::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+
+@supports not selector(::-webkit-scrollbar) {
+  :is(.sidebar, .main-content, .tool-file-list, .tool-log) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
 
 .hero {
   position: relative;
@@ -430,6 +450,8 @@ select, .form-fields input[type="number"], .tool-arguments textarea { width: 100
   --nav-hover-text: #e9dfff;
   --nav-active: #3a3056;
   --nav-active-text: #dfd3ff;
+  --scroll-thumb: #77718b;
+  --scroll-thumb-hover: #9d95b3;
 }
 
 [data-appearance="dark"] .sidebar { background: #201e2b; border-color: var(--border); }
