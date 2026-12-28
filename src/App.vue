@@ -448,7 +448,7 @@ function openDocumentation(event: MouseEvent, path = "") {
           <Settings :size="17" :stroke-width="1.8" />
           <span>{{ t('设置') }}</span>
         </button>
-        <div class="app-version">ztools <span>v0.1.0</span></div>
+        <div class="app-version">ztools <span>v0.2.0</span></div>
       </div>
     </aside>
 
