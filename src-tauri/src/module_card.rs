@@ -28,14 +28,6 @@ impl Card {
     pub fn path(&self) -> &Path {
         Path::new(&self.root)
     }
-
-    pub fn settings_dir(&self) -> &'static str {
-        if self.file_system == "FAT32" {
-            "Z72EXT"
-        } else {
-            "EXTENSIONS"
-        }
-    }
 }
 
 #[cfg(windows)]

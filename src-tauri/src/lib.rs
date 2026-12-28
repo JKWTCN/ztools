@@ -1,17 +1,20 @@
 mod card_media;
+mod card_presets;
 mod module_card;
 mod module_release;
-mod module_settings;
 
 use card_media::{
     LutEntry, ShutterSlot, change_shutter, import_lut, list_luts, list_shutter_slots, remove_lut,
     shutter_audio,
 };
+use card_presets::{
+    Np3Assets, ReferenceSlot, change_calibration, change_reference, import_np3, list_np3,
+    list_references, remove_np3,
+};
 use module_card::{
     CARD_WRITE, Card, current_card, install_modules, installed_version, mounted_cards,
 };
 use module_release::{ReleaseInfo, latest_release, module_payload};
-use module_settings::{ModuleSettings, Setting, load_settings, save_setting};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{Manager, ipc::Response};
@@ -39,27 +42,6 @@ async fn read_module_version(card_id: String) -> Result<Option<String>, String> 
 }
 
 #[tauri::command]
-async fn read_module_settings(card_id: String) -> Result<ModuleSettings, String> {
-    card_task(move || load_settings(&current_card(&card_id)?)).await
-}
-
-#[tauri::command]
-async fn save_module_setting(
-    card_id: String,
-    setting: Setting,
-    expected: u32,
-    value: u32,
-) -> Result<(), String> {
-    card_task(move || {
-        let _guard = CARD_WRITE
-            .lock()
-            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
-        save_setting(&current_card(&card_id)?, setting, expected, value)
-    })
-    .await
-}
-
-#[tauri::command]
 async fn read_card_shutter_slots(card_id: String) -> Result<Vec<ShutterSlot>, String> {
     card_task(move || Ok(list_shutter_slots(&current_card(&card_id)?))).await
 }
@@ -77,9 +59,18 @@ async fn preview_card_shutter(card_id: String, slot: u32) -> Result<Response, St
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-enum ShutterChange {
+enum SlotChange {
     Import { source: PathBuf },
     Remove,
+}
+
+impl SlotChange {
+    fn source(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Import { source } => Some(source),
+            Self::Remove => None,
+        }
+    }
 }
 
 fn media_backups(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -94,7 +85,7 @@ async fn change_card_shutter(
     app: tauri::AppHandle,
     card_id: String,
     slot: u32,
-    change: ShutterChange,
+    change: SlotChange,
 ) -> Result<Option<PathBuf>, String> {
     let backup = media_backups(&app)?;
     card_task(move || {
@@ -102,11 +93,67 @@ async fn change_card_shutter(
             .lock()
             .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
         let card = current_card(&card_id)?;
-        let source = match &change {
-            ShutterChange::Import { source } => Some(source.as_path()),
-            ShutterChange::Remove => None,
-        };
-        change_shutter(&card, &backup, slot, source)
+        change_shutter(&card, &backup, slot, change.source())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_card_references(card_id: String) -> Result<Vec<ReferenceSlot>, String> {
+    card_task(move || Ok(list_references(&current_card(&card_id)?))).await
+}
+
+#[tauri::command]
+async fn change_card_reference(
+    app: tauri::AppHandle,
+    card_id: String,
+    slot: u32,
+    change: SlotChange,
+) -> Result<Option<PathBuf>, String> {
+    let backup = media_backups(&app)?;
+    card_task(move || {
+        let _guard = CARD_WRITE
+            .lock()
+            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+        change_reference(&current_card(&card_id)?, &backup, slot, change.source())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_card_np3(card_id: String) -> Result<Np3Assets, String> {
+    card_task(move || list_np3(&current_card(&card_id)?)).await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Np3Change {
+    Import { sources: Vec<PathBuf> },
+    Remove { filename: String },
+    ImportCalibration { source: PathBuf },
+    RemoveCalibration,
+}
+
+#[tauri::command]
+async fn change_card_np3(
+    app: tauri::AppHandle,
+    card_id: String,
+    change: Np3Change,
+) -> Result<Option<PathBuf>, String> {
+    let backup = media_backups(&app)?;
+    card_task(move || {
+        let _guard = CARD_WRITE
+            .lock()
+            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+        let card = current_card(&card_id)?;
+        match change {
+            Np3Change::Import { sources } => import_np3(&card, &backup, &sources),
+            Np3Change::Remove { filename } => remove_np3(&card, &backup, &filename),
+            Np3Change::ImportCalibration { source } => {
+                change_calibration(&card, &backup, Some(&source))
+            }
+            Np3Change::RemoveCalibration => change_calibration(&card, &backup, None),
+        }
     })
     .await
 }
@@ -227,8 +274,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_module_cards,
             read_module_version,
-            read_module_settings,
-            save_module_setting,
+            read_card_references,
+            change_card_reference,
+            read_card_np3,
+            change_card_np3,
             read_card_shutter_slots,
             preview_card_shutter,
             change_card_shutter,

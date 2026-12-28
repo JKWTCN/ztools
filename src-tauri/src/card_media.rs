@@ -37,7 +37,7 @@ fn le16(data: &[u8]) -> u16 {
     u16::from_le_bytes([data[0], data[1]])
 }
 
-fn le32(data: &[u8]) -> u32 {
+pub fn le32(data: &[u8]) -> u32 {
     u32::from_le_bytes([data[0], data[1], data[2], data[3]])
 }
 
@@ -104,7 +104,7 @@ fn shutter_name(slot: u32) -> Result<String, String> {
     Ok(format!("SHUTTER{slot}.WAV"))
 }
 
-fn read_media(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+pub fn read_media(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     read_file(path, limit)
         .map_err(|error| format!("无法读取 {}：{error}", path.display()))?
         .ok_or_else(|| format!("找不到 {}。", path.display()))
@@ -126,14 +126,6 @@ pub fn list_shutter_slots(card: &Card) -> Vec<ShutterSlot> {
                 audio,
             }
         })
-        .collect()
-}
-
-pub fn usable_shutter_slots(card: &Card) -> Vec<u32> {
-    list_shutter_slots(card)
-        .into_iter()
-        .filter(|entry| entry.audio.is_some())
-        .map(|entry| entry.slot)
         .collect()
 }
 
@@ -184,18 +176,18 @@ pub struct LutEntry {
     slot: Option<usize>,
 }
 
-fn lut_dir(card: &Card) -> Result<PathBuf, String> {
-    let directory = card.path().join("LUT");
+pub fn media_dir(card: &Card, name: &str) -> Result<PathBuf, String> {
+    let directory = card.path().join(name);
     if safe_metadata(&directory)
-        .map_err(|error| format!("无法访问 LUT 目录：{error}"))?
+        .map_err(|error| format!("无法访问 {name} 目录：{error}"))?
         .is_some_and(|metadata| !metadata.is_dir())
     {
-        return Err("卡上的 LUT 路径已被文件占用。".into());
+        return Err(format!("卡上的 {name} 路径已被文件占用。"));
     }
     Ok(directory)
 }
 
-fn hash(bytes: impl IntoIterator<Item = u8>) -> u32 {
+pub fn hash(bytes: impl IntoIterator<Item = u8>) -> u32 {
     bytes.into_iter().fold(2_166_136_261, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
     })
@@ -254,7 +246,7 @@ fn check_pair(preview: &[u8], table: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn safe_lut_name(name: &str) -> bool {
+pub fn safe_media_name(name: &str) -> bool {
     let dos_name = name
         .split('.')
         .next()
@@ -274,7 +266,7 @@ fn safe_lut_name(name: &str) -> bool {
 }
 
 pub fn list_luts(card: &Card) -> Result<Vec<LutEntry>, String> {
-    let directory = lut_dir(card)?;
+    let directory = media_dir(card, "LUT")?;
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -287,7 +279,7 @@ pub fn list_luts(card: &Card) -> Result<Vec<LutEntry>, String> {
         let Some(name) = path
             .file_stem()
             .and_then(|name| name.to_str())
-            .filter(|name| safe_lut_name(name))
+            .filter(|name| safe_media_name(name))
         else {
             continue;
         };
@@ -356,7 +348,7 @@ pub fn import_lut(
         .file_stem()
         .and_then(|name| name.to_str())
         .filter(|name| {
-            safe_lut_name(name)
+            safe_media_name(name)
                 && name.len() <= 19
                 && name
                     .bytes()
@@ -384,7 +376,7 @@ pub fn import_lut(
     let table = read_media(table, TABLE_LIMIT)?;
     check_pair(&preview, &table)?;
 
-    let directory = lut_dir(card)?;
+    let directory = media_dir(card, "LUT")?;
     current_card(&card.id)?;
     fs::create_dir_all(&directory).map_err(|error| format!("无法创建 LUT 目录：{error}"))?;
     let preview_name = format!("{name}.LUT");
@@ -403,10 +395,10 @@ pub fn remove_lut(
     backup_parent: &Path,
     name: &str,
 ) -> Result<Option<PathBuf>, String> {
-    if !safe_lut_name(name) {
+    if !safe_media_name(name) {
         return Err("LUT 名称无效。".into());
     }
-    let directory = lut_dir(card)?;
+    let directory = media_dir(card, "LUT")?;
     change_card_files(
         &directory,
         backup_parent,

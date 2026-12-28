@@ -5,10 +5,18 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw, Upload } from "@lucide/vue";
 
-interface ShutterSlot {
+export type AssetMode = "reference" | "np3" | "shutter" | "lut";
+
+interface AssetSlot {
   slot: number;
   present: boolean;
-  audio: { channels: number; durationMs: number } | null;
+  valid?: boolean;
+  audio?: { channels: number; durationMs: number } | null;
+}
+
+interface Np3Assets {
+  presets: { filename: string; version: string | null }[];
+  calibration: boolean;
 }
 
 interface LutEntry {
@@ -24,12 +32,40 @@ type Change =
   | { kind: "import"; slot: number; source: string }
   | { kind: "remove"; slot: number }
   | { kind: "import"; preview: string; table: string }
-  | { kind: "remove"; name: string };
+  | { kind: "remove"; name: string }
+  | { kind: "import"; sources: string[] }
+  | { kind: "remove"; filename: string }
+  | { kind: "importCalibration"; source: string }
+  | { kind: "removeCalibration" };
 
-const props = defineProps<{ cardId: string; root: string; mode: "shutter" | "lut" }>();
-const emit = defineEmits<{ slots: [usable: number[]] }>();
+const props = defineProps<{ cardId: string; root: string; mode: AssetMode }>();
+const panels = {
+  reference: {
+    title: "构图参考图", note: "卡根目录 · Z72REF1.RFG 至 Z72REF6.RFG",
+    change: "change_card_reference",
+    guide: ["RFG 转换说明", "composition-reference.md"],
+  },
+  np3: {
+    title: "NP3 预设", note: "CUSTOMPC/ · 相机最多显示 99 个兼容预设",
+    change: "change_card_np3",
+    guide: ["NP3 兼容性说明", "flexible-color.md"],
+  },
+  shutter: {
+    title: "卡上快门声", note: "卡根目录 · 48 kHz、16 位 PCM WAV，最长 1 秒",
+    change: "change_card_shutter",
+  },
+  lut: {
+    title: "照片 3D LUT", note: "LUT/ · 同名 .LUT 和 .Y3D 文件成对安装，机身按文件名排序取前 16 组。",
+    change: "change_card_lut",
+    guide: [".cube 转换说明", "3d-lut.md#转换和安装"],
+  },
+} as const;
+const panel = computed(() => panels[props.mode]);
+const guide = computed(() => "guide" in panel.value ? panel.value.guide : undefined);
+const slotMode = computed(() => props.mode === "shutter" || props.mode === "reference");
 
-const slots = ref<ShutterSlot[]>([]);
+const slots = ref<AssetSlot[]>([]);
+const np3 = ref<Np3Assets>({ presets: [], calibration: false });
 const luts = ref<LutEntry[]>([]);
 const pending = ref<Change | null>(null);
 const busy = ref(false);
@@ -49,27 +85,43 @@ function filename(path: string) {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+function slotName(slot: number) {
+  return props.mode === "reference" ? `Z72REF${slot}.RFG` : `SHUTTER${slot}.WAV`;
+}
+
 function changeLabel(change: Change) {
-  if ("slot" in change) return `SHUTTER${change.slot}.WAV`;
-  if (change.kind === "remove") return change.name;
+  if ("slot" in change) return slotName(change.slot);
+  if (change.kind === "importCalibration" || change.kind === "removeCalibration") return "Z72NPCAL.BIN";
+  if (change.kind === "remove") return "filename" in change ? change.filename : change.name;
+  if ("sources" in change) return change.sources.length === 1 ? filename(change.sources[0]) : `${change.sources.length} 个 NP3 文件`;
   return filename(change.preview).slice(0, -4);
+}
+
+function writesFiles(change: Change) {
+  return change.kind === "import" || change.kind === "importCalibration";
 }
 
 const confirmation = computed(() => {
   const change = pending.value;
   if (!change) return "";
   const name = changeLabel(change);
-  return change.kind === "import"
-    ? `将 ${name} 写入 ${props.root}，同名旧文件会先备份到电脑。`
-    : `将 ${name} 备份到电脑后，从 ${props.root} 移出。`;
+  const folder = props.mode === "lut" ? "LUT"
+    : props.mode === "np3" && !change.kind.endsWith("Calibration") ? "CUSTOMPC" : "";
+  const target = props.root + folder;
+  return writesFiles(change)
+    ? `将 ${name} 写入 ${target}，同名旧文件会先备份到电脑。`
+    : `将 ${name} 备份到电脑后，从 ${target} 移出。`;
 });
 
 async function readEntries() {
-  if (props.mode === "shutter") {
-    slots.value = await invoke<ShutterSlot[]>("read_card_shutter_slots", { cardId: props.cardId });
-    emit("slots", slots.value.filter((entry) => entry.audio).map((entry) => entry.slot));
+  const args = { cardId: props.cardId };
+  if (slotMode.value) {
+    const command = props.mode === "reference" ? "read_card_references" : "read_card_shutter_slots";
+    slots.value = await invoke<AssetSlot[]>(command, args);
+  } else if (props.mode === "np3") {
+    np3.value = await invoke<Np3Assets>("read_card_np3", args);
   } else {
-    luts.value = await invoke<LutEntry[]>("read_card_luts", { cardId: props.cardId });
+    luts.value = await invoke<LutEntry[]>("read_card_luts", args);
   }
   loaded.value = true;
 }
@@ -89,10 +141,26 @@ async function run(task: () => Promise<void>) {
 
 onMounted(() => void run(readEntries));
 
-async function chooseShutter(slot: number) {
+async function chooseSlot(slot: number) {
   await run(async () => {
-    const source = await open({ title: "选择快门音效", filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
+    const source = props.mode === "reference"
+      ? await open({ title: "选择构图参考图", filters: [{ name: "构图参考图", extensions: ["rfg"] }] })
+      : await open({ title: "选择快门音效", filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
     if (source) pending.value = { kind: "import", slot, source };
+  });
+}
+
+async function chooseNp3() {
+  await run(async () => {
+    const sources = await open({ title: "选择 NP3 预设", multiple: true, filters: [{ name: "NP3 预设", extensions: ["np3"] }] });
+    if (sources?.length) pending.value = { kind: "import", sources };
+  });
+}
+
+async function chooseCalibration() {
+  await run(async () => {
+    const source = await open({ title: "选择 NP3 校准文件", filters: [{ name: "NP3 校准文件", extensions: ["bin"] }] });
+    if (source) pending.value = { kind: "importCalibration", source };
   });
 }
 
@@ -129,12 +197,10 @@ async function applyChange() {
   result.value = "";
   audition.value = null;
   await run(async () => {
-    const args = { cardId: props.cardId, change };
-    const backup = "slot" in change
-      ? await invoke<string | null>("change_card_shutter", { ...args, slot: change.slot })
-      : await invoke<string | null>("change_card_lut", args);
+    const args = { cardId: props.cardId, change, ...("slot" in change ? { slot: change.slot } : {}) };
+    const backup = await invoke<string | null>(panel.value.change, args);
     const name = changeLabel(change);
-    const message = change.kind === "import" ? `已写入 ${name}。` : `已移出 ${name}。`;
+    const message = writesFiles(change) ? `已写入 ${name}。` : `已移出 ${name}。`;
     result.value = backup ? `${message}备份位于 ${backup}` : message;
     await readEntries();
   });
@@ -148,17 +214,20 @@ function lutStatus(entry: LutEntry) {
 }
 
 function openConverterGuide() {
-  void openUrl("https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/3d-lut.md#转换和安装");
+  if (guide.value) void openUrl(`https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/${guide.value[1]}`);
 }
 </script>
 
 <template>
-  <section class="card-panel" :aria-label="mode === 'shutter' ? '卡上快门声' : '卡上 3D LUT'">
+  <section class="card-panel" :aria-label="panel.title">
     <div class="card-section-heading">
-      <h2>{{ mode === 'shutter' ? '卡上快门声' : '卡上 3D LUT' }}</h2>
+      <h2>{{ panel.title }}</h2>
       <div class="asset-actions">
         <button v-if="mode === 'lut'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseLut">
           <Upload :size="15" /> 导入文件对
+        </button>
+        <button v-else-if="mode === 'np3'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseNp3">
+          <Upload :size="15" /> 导入 NP3
         </button>
         <button type="button" class="card-button" :disabled="busy || pending !== null" @click="run(readEntries)">
           <RefreshCw :size="15" /> 重新读取
@@ -166,20 +235,20 @@ function openConverterGuide() {
       </div>
     </div>
 
-    <p v-if="mode === 'shutter'" class="field-note">卡根目录 · 48 kHz、16 位 PCM WAV，最长 1 秒</p>
-    <p v-else class="field-note">LUT/ · 同名 .LUT 和 .Y3D 文件成对安装，机身按文件名排序取前 16 组。</p>
+    <p class="field-note">{{ panel.note }}</p>
 
     <p v-if="!loaded && busy" class="field-note" role="status">正在读取存储卡…</p>
-    <ul v-if="loaded && mode === 'shutter'" class="asset-list">
+    <ul v-if="loaded && slotMode" class="asset-list">
       <li v-for="item in slots" :key="item.slot">
         <div class="asset-info">
-          <code>SHUTTER{{ item.slot }}.WAV</code>
+          <code>{{ slotName(item.slot) }}</code>
           <small v-if="item.audio">{{ item.audio.channels === 1 ? '单声道' : '双声道' }} · {{ item.audio.durationMs }} ms</small>
+          <small v-else-if="item.valid">360 × 240</small>
           <small v-else>{{ item.present ? '格式无效' : '空槽' }}</small>
         </div>
         <div class="asset-actions">
           <button v-if="item.audio" type="button" class="card-button" :disabled="busy || pending !== null" @click="previewAudio(item.slot)">试听</button>
-          <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseShutter(item.slot)">{{ item.present ? '替换' : '导入' }}</button>
+          <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseSlot(item.slot)">{{ item.present ? '替换' : '导入' }}</button>
           <button v-if="item.present" type="button" class="card-button" :disabled="busy || pending !== null" @click="pending = { kind: 'remove', slot: item.slot }">移出</button>
         </div>
       </li>
@@ -188,6 +257,24 @@ function openConverterGuide() {
       <span>试听 SHUTTER{{ audition.slot }}.WAV</span>
       <audio :src="audioUrl" controls autoplay aria-label="试听卡上快门声" />
     </div>
+    <template v-if="loaded && mode === 'np3'">
+      <ul class="asset-list">
+        <li v-for="entry in np3.presets" :key="entry.filename">
+          <div class="asset-info">
+            <code>{{ entry.filename }}</code>
+            <small>{{ entry.version ? 'NP3 ' + entry.version : '格式未识别' }}</small>
+          </div>
+          <button type="button" class="card-button" :disabled="busy || pending !== null" @click="pending = { kind: 'remove', filename: entry.filename }">移出</button>
+        </li>
+        <li>
+          <div class="asset-info"><code>Z72NPCAL.BIN</code><small>卡根目录 · {{ np3.calibration ? '已安装' : '未安装' }}</small></div>
+          <div class="asset-actions">
+            <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseCalibration">{{ np3.calibration ? '替换' : '导入' }}</button>
+            <button v-if="np3.calibration" type="button" class="card-button" :disabled="busy || pending !== null" @click="pending = { kind: 'removeCalibration' }">移出</button>
+          </div>
+        </li>
+      </ul>
+    </template>
     <template v-if="loaded && mode === 'lut'">
       <ul v-if="luts.length" class="asset-list">
         <li v-for="entry in luts" :key="entry.name">
@@ -196,14 +283,14 @@ function openConverterGuide() {
         </li>
       </ul>
       <p v-else class="field-note">卡上还没有照片 3D LUT。</p>
-      <button type="button" class="card-link converter-link" @click="openConverterGuide">
-        .cube 转换说明 <ExternalLink :size="13" />
-      </button>
     </template>
+    <button v-if="guide" type="button" class="card-link converter-link" @click="openConverterGuide">
+      {{ guide[0] }} <ExternalLink :size="13" />
+    </button>
     <div v-if="pending" class="card-confirmation">
       <p>{{ confirmation }}</p>
       <div class="card-actions">
-        <button type="button" class="card-button card-button-accent" :disabled="busy" @click="applyChange">确认{{ pending.kind === 'import' ? '写入' : '移出' }}</button>
+        <button type="button" class="card-button card-button-accent" :disabled="busy" @click="applyChange">确认{{ writesFiles(pending) ? '写入' : '移出' }}</button>
         <button type="button" class="card-button" @click="pending = null">取消</button>
       </div>
     </div>
