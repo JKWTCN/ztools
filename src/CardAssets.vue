@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { nativeMessage, t } from "./i18n";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw, Upload } from "@lucide/vue";
 import { lutName } from "./photoFiles";
+import ReferenceEditor from "./ReferenceEditor.vue";
+import { referenceBytes } from "./referenceImage";
 
 export type AssetMode = "reference" | "np3" | "shutter" | "lut";
 
@@ -32,6 +34,7 @@ interface LutEntry {
 
 type Change =
   | { kind: "import"; slot: number; source: string }
+  | { kind: "importData"; slot: number; data: Uint8Array }
   | { kind: "remove"; slot: number }
   | { kind: "import"; preview: string; table: string }
   | { kind: "importCube"; source: string; name: string }
@@ -71,6 +74,9 @@ const slots = ref<AssetSlot[]>([]);
 const np3 = ref<Np3Assets>({ presets: [], calibration: false });
 const luts = ref<LutEntry[]>([]);
 const pending = ref<Change | null>(null);
+const referenceInput = ref<HTMLInputElement | null>(null);
+const referenceSlot = ref<number | null>(null);
+const referenceEdit = shallowRef<{ slot: number; file: File } | null>(null);
 const busy = ref(false);
 const loaded = ref(false);
 const error = ref("");
@@ -102,7 +108,7 @@ function changeLabel(change: Change) {
 }
 
 function writesFiles(change: Change) {
-  return change.kind === "import" || change.kind === "importCalibration" || change.kind === "importCube";
+  return change.kind === "import" || change.kind === "importData" || change.kind === "importCalibration" || change.kind === "importCube";
 }
 
 const confirmation = computed(() => {
@@ -146,12 +152,41 @@ async function run(task: () => Promise<void>) {
 onMounted(() => void run(readEntries));
 
 async function chooseSlot(slot: number) {
+  if (props.mode === "reference") {
+    referenceSlot.value = slot;
+    referenceInput.value?.click();
+    return;
+  }
   await run(async () => {
-    const source = props.mode === "reference"
-      ? await open({ title: t('选择构图参考图'), filters: [{ name: t('构图参考图'), extensions: ["rfg"] }] })
-      : await open({ title: t('选择快门音效'), filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
+    const source = await open({ title: t('选择快门音效'), filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
     if (source) pending.value = { kind: "import", slot, source };
   });
+}
+
+async function selectReference() {
+  const input = referenceInput.value;
+  const file = input?.files?.[0];
+  const slot = referenceSlot.value;
+  if (input) input.value = "";
+  if (!file || slot === null) return;
+  error.value = "";
+  result.value = "";
+  if (/\.rfg$/i.test(file.name)) {
+    await run(async () => {
+      if (file.size !== referenceBytes) {
+        throw new Error(nativeMessage("文件不是 Z7II Extensions 支持的 360×240 RFG 参考图。"));
+      }
+      pending.value = { kind: "importData", slot, data: new Uint8Array(await file.arrayBuffer()) };
+      referenceEdit.value = null;
+    });
+  } else {
+    referenceEdit.value = { slot, file };
+  }
+}
+
+function reviewReference(data: Uint8Array) {
+  if (!referenceEdit.value) return;
+  pending.value = { kind: "importData", slot: referenceEdit.value.slot, data };
 }
 
 async function chooseNp3() {
@@ -208,8 +243,10 @@ async function applyChange() {
   result.value = "";
   audition.value = null;
   await run(async () => {
-    const args = { cardId: props.cardId, change, ...("slot" in change ? { slot: change.slot } : {}) };
+    const payload = change.kind === "importData" ? { kind: "importData", data: Array.from(change.data) } : change;
+    const args = { cardId: props.cardId, change: payload, ...("slot" in change ? { slot: change.slot } : {}) };
     const backup = await invoke<string | null>(panel.value.change, args);
+    if (change.kind === "importData") referenceEdit.value = null;
     const name = changeLabel(change);
     const message = writesFiles(change) ? t('已写入 {0}。', [name]) : t('已移出 {0}。', [name]);
     result.value = backup ? t('{0}备份位于 {1}', [message, backup]) : message;
@@ -251,8 +288,16 @@ function openConverterGuide() {
 
     <p class="field-note">{{ t(panel.note) }}</p>
 
+    <input
+      v-if="mode === 'reference'" ref="referenceInput" type="file"
+      accept="image/jpeg,image/png,.jpg,.jpeg,.png,.rfg" hidden @change="selectReference"
+    />
+    <ReferenceEditor
+      v-if="referenceEdit" :file="referenceEdit.file" :slot="referenceEdit.slot" :disabled="busy || pending !== null"
+      @choose="chooseSlot(referenceEdit.slot)" @cancel="referenceEdit = null" @save="reviewReference"
+    />
     <p v-if="!loaded && busy" class="field-note" role="status">{{ t('正在读取存储卡…') }}</p>
-    <ul v-if="loaded && slotMode" class="asset-list">
+    <ul v-if="loaded && slotMode && !referenceEdit" class="asset-list">
       <li v-for="item in slots" :key="item.slot">
         <div class="asset-info">
           <code>{{ slotName(item.slot) }}</code>
@@ -262,7 +307,9 @@ function openConverterGuide() {
         </div>
         <div class="asset-actions">
           <button v-if="item.audio" type="button" class="card-button" :disabled="busy || pending !== null" @click="previewAudio(item.slot)">{{ t('试听') }}</button>
-          <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseSlot(item.slot)">{{ item.present ? t('替换') : t('导入') }}</button>
+          <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseSlot(item.slot)">
+            {{ mode === 'reference' ? (item.present ? t('替换图片…') : t('导入图片…')) : (item.present ? t('替换') : t('导入')) }}
+          </button>
           <button v-if="item.present" type="button" class="card-button" :disabled="busy || pending !== null" @click="pending = { kind: 'remove', slot: item.slot }">{{ t('移出') }}</button>
         </div>
       </li>

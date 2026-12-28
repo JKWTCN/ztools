@@ -32,6 +32,8 @@ export const nativeEnglish: Record<string, string> = {
   "LUT 名称无效。": "Invalid LUT name.",
   "构图参考图槽位必须是 1 至 6。": "Choose a composition guide slot from 1 to 6.",
   "文件不是 Z7II Extensions 支持的 360×240 RFG 参考图。": "The file is not a compatible 360×240 RFG composition guide.",
+  "请选择有效的 JPG 或 PNG 文件。": "Select a valid JPG or PNG file.",
+  "图片读取失败，请选择另一张 JPG 或 PNG。": "Could not read the image. Select a different JPG or PNG.",
   "读取 CUSTOMPC 目录失败：{0}": "Could not read the CUSTOMPC folder: {0}",
   "NP3 文件名无效：{0}": "Invalid NP3 filename: {0}",
   "选择中有多个同名文件：{0}。": "The selection contains more than one file named {0}.",

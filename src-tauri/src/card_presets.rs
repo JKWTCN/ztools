@@ -68,22 +68,28 @@ pub fn change_reference(
     slot: u32,
     source: Option<&Path>,
 ) -> Result<Option<PathBuf>, String> {
+    let data = source
+        .map(|path| read_media(path, REFERENCE_BYTES))
+        .transpose()?;
+    write_reference(card, backup, slot, data.as_deref())
+}
+
+pub fn write_reference(
+    card: &Card,
+    backup: &Path,
+    slot: u32,
+    data: Option<&[u8]>,
+) -> Result<Option<PathBuf>, String> {
     if !(1..=6).contains(&slot) {
         return Err("构图参考图槽位必须是 1 至 6。".into());
     }
-    let data = source
-        .map(|path| -> Result<Vec<u8>, String> {
-            let bytes = read_media(path, REFERENCE_BYTES)?;
-            if !reference_header(&bytes, bytes.len() as u64) {
-                return Err("文件不是 Z7II Extensions 支持的 360×240 RFG 参考图。".into());
-            }
-            Ok(bytes)
-        })
-        .transpose()?;
+    if data.is_some_and(|bytes| !reference_header(bytes, bytes.len() as u64)) {
+        return Err("文件不是 Z7II Extensions 支持的 360×240 RFG 参考图。".into());
+    }
     change_card_files(
         card.path(),
         backup,
-        &[(&reference_name(slot), data.as_deref())],
+        &[(&reference_name(slot), data)],
         MODULE_LIMIT,
         || current_card(&card.id).map(|_| ()),
     )

@@ -25,7 +25,7 @@ use card_media::{
 };
 use card_presets::{
     Np3Assets, ReferenceSlot, change_calibration, change_reference, import_np3, list_np3,
-    list_references, remove_np3,
+    list_references, remove_np3, write_reference,
 };
 use module_card::{
     CARD_WRITE, Card, current_card, install_modules, installed_version, mounted_cards,
@@ -138,19 +138,36 @@ async fn read_card_references(card_id: String) -> Result<Vec<ReferenceSlot>, Str
     card_task(move || Ok(list_references(&current_card(&card_id)?))).await
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum ReferenceChange {
+    Import { source: PathBuf },
+    ImportData { data: Vec<u8> },
+    Remove,
+}
+
 #[tauri::command]
 async fn change_card_reference(
     app: tauri::AppHandle,
     card_id: String,
     slot: u32,
-    change: SlotChange,
+    change: ReferenceChange,
 ) -> Result<Option<PathBuf>, String> {
     let backup = media_backups(&app)?;
     card_task(move || {
         let _guard = CARD_WRITE
             .lock()
             .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
-        change_reference(&current_card(&card_id)?, &backup, slot, change.source())
+        let card = current_card(&card_id)?;
+        match change {
+            ReferenceChange::Import { source } => {
+                change_reference(&card, &backup, slot, Some(&source))
+            }
+            ReferenceChange::ImportData { data } => {
+                write_reference(&card, &backup, slot, Some(&data))
+            }
+            ReferenceChange::Remove => write_reference(&card, &backup, slot, None),
+        }
     })
     .await
 }
