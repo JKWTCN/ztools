@@ -41,7 +41,7 @@ pub fn le32(data: &[u8]) -> u32 {
     u32::from_le_bytes([data[0], data[1], data[2], data[3]])
 }
 
-fn wav_info(bytes: &[u8]) -> Option<WavInfo> {
+pub fn wav_info(bytes: &[u8]) -> Option<WavInfo> {
     // Match the camera's RIFF parser, including chunk padding and the one-second limit.
     if bytes.len() < 44
         || bytes.len() as u64 > WAV_LIMIT

@@ -1,7 +1,17 @@
 mod card_media;
 mod card_presets;
+// Keep the upstream modules intact. Desktop frontends use different parts of their public API.
+#[allow(dead_code)]
+#[path = "zrv_engine/dng.rs"]
+mod dng;
 mod module_card;
 mod module_release;
+#[path = "zrv_engine/mov.rs"]
+mod mov;
+mod workbench;
+#[allow(dead_code)]
+#[path = "zrv_engine/zrv.rs"]
+mod zrv;
 
 use card_media::{
     LutEntry, ShutterSlot, change_shutter, import_lut, list_luts, list_shutter_slots, remove_lut,
@@ -269,6 +279,7 @@ async fn update_card_modules(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(workbench::ZrvExportState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -285,6 +296,10 @@ pub fn run() {
             change_card_lut,
             check_module_update,
             update_card_modules,
+            workbench::save_shutter_wav,
+            workbench::inspect_zrv,
+            workbench::export_zrv,
+            workbench::cancel_zrv_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -368,7 +368,9 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   cursor: pointer;
 }
 
-.file-drop:hover { border-color: #8069d7; background: #f4efff; }
+.file-drop:hover:not(:disabled) { border-color: #8069d7; background: #f4efff; }
+.file-drop:disabled { cursor: default; opacity: .65; }
+.zrv-companion { margin-top: 10px; }
 .file-drop svg { flex-shrink: 0; }
 .file-caption { flex: 1; min-width: 0; }
 .file-caption strong, .file-caption small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -409,6 +411,11 @@ select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd
 .form-footer p, .primary-button { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12px; }
 .form-footer p { color: var(--muted); }
 .primary-button { padding: 8px 11px; border: 1px solid #e0dbed; border-radius: 6px; background: #eeebf6; color: #6e6686; font-weight: 650; }
+.primary-button:not(:disabled) { border-color: var(--nav-active); background: var(--nav-active); color: var(--nav-active-text); cursor: pointer; }
+.primary-button:hover:not(:disabled) { border-color: var(--accent); }
+.tool-feedback { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-feedback .tool-error { color: #a42953; }
+.tool-feedback progress { width: min(100%, 240px); height: 8px; margin-top: 5px; accent-color: var(--accent); }
 .tool-help { margin-top: 15px; }
 
 :root[data-appearance="dark"] {
@@ -438,9 +445,10 @@ select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd
 [data-appearance="dark"] .shutter { --tool-bg: #1c3a37; --tool-color: #83d9c7; }
 [data-appearance="dark"] .zrv { --tool-bg: #263650; --tool-color: #a7c9ff; }
 [data-appearance="dark"] .file-drop { background: #2a233a; border-color: #6c5a93; }
-[data-appearance="dark"] .file-drop:hover { background: #342947; border-color: var(--accent); }
+[data-appearance="dark"] .file-drop:hover:not(:disabled) { background: #342947; border-color: var(--accent); }
 [data-appearance="dark"] .file-error { color: #f4a4bd; }
-[data-appearance="dark"] .primary-button { background: #322d43; border-color: var(--border); color: var(--muted); }
+[data-appearance="dark"] .primary-button:disabled { background: #322d43; border-color: var(--border); color: var(--muted); }
+[data-appearance="dark"] .tool-feedback .tool-error { color: #f4a4bd; }
 
 @media (max-width: 1020px) {
   .app-shell { --sidebar-width: 184px; }

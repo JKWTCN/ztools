@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ArrowDownToLine,
@@ -22,6 +23,8 @@ import {
 } from "@lucide/vue";
 import FilePicker from "./FilePicker.vue";
 import CardWorkspace, { type ModuleCard } from "./CardWorkspace.vue";
+import ZrvTool from "./ZrvTool.vue";
+import { convertShutterWav } from "./shutterWav";
 import brandIcon from "../src-tauri/icons/128x128.png";
 
 const guideUrl = "https://github.com/JKWTCN/z7ii-extensions";
@@ -33,7 +36,6 @@ const tools = [
     description: "基于原厂 C 1.70 升级包生成扩展宿主。",
     icon: Cpu,
     format: "BIN",
-    action: "生成宿主固件",
     guide: "/blob/main/docs/quick-start.md",
   },
   {
@@ -42,7 +44,6 @@ const tools = [
     description: "试听并准备静音拍摄用的快门音。",
     icon: AudioLines,
     format: "WAV",
-    action: "生成 WAV",
     guide: "/blob/main/docs/shutter-sound.md",
   },
   {
@@ -51,7 +52,6 @@ const tools = [
     description: "查看 RAW 视频信息并导出 CinemaDNG。",
     icon: Film,
     format: "ZRV",
-    action: "解析 ZRV",
     guide: "/blob/main/tools/zrv_cinemadng/README.md",
   },
 ] as const;
@@ -67,12 +67,14 @@ const sidebarCollapsed = ref(sidebarPreference === null ? !isTauri() && matchMed
 const sidebarAction = computed(() => sidebarCollapsed.value ? "展开侧栏" : "折叠侧栏");
 const appearance = ref<Appearance>(localStorage.getItem("ztools.appearance") === "dark" ? "dark" : "light");
 const titleBarError = ref(false);
-const files = reactive<Record<ToolId, File | null>>({ firmware: null, shutter: null, zrv: null });
-const companion = ref<File | null>(null);
+const firmwareFile = ref<File | null>(null);
+const shutterFile = ref<File | null>(null);
 const slot = ref(1);
-const channels = ref("mono");
-const zrvMode = ref("info");
+const channels = ref<"mono" | "stereo">("mono");
 const soundPreview = ref("");
+const savingShutter = ref(false);
+const shutterResult = ref("");
+const shutterError = ref("");
 const cards = ref<ModuleCard[]>([]);
 const cardId = ref("");
 const currentCard = computed(() => cards.value.find((card) => card.id === cardId.value));
@@ -128,11 +130,44 @@ watch(appearance, async (theme) => {
   }
 }, { immediate: true });
 
-watch(() => files.shutter, (file, _, onCleanup) => {
+watch(shutterFile, (file, _, onCleanup) => {
   const url = file ? URL.createObjectURL(file) : "";
   soundPreview.value = url;
+  shutterResult.value = "";
+  shutterError.value = "";
   if (url) onCleanup(() => URL.revokeObjectURL(url));
 });
+
+async function saveShutter() {
+  const file = shutterFile.value;
+  if (!file || savingShutter.value) return;
+  const name = `SHUTTER${slot.value}.WAV`;
+  const channelCount = channels.value === "mono" ? 1 : 2;
+  savingShutter.value = true;
+  shutterResult.value = "";
+  shutterError.value = "";
+  try {
+    const wave = await convertShutterWav(file, channelCount);
+    if (isTauri()) {
+      const path = await save({ defaultPath: name, filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
+      if (!path) return;
+      await invoke("save_shutter_wav", { path, data: Array.from(new Uint8Array(wave)) });
+      shutterResult.value = `已保存到 ${path}`;
+    } else {
+      const url = URL.createObjectURL(new Blob([wave], { type: "audio/wav" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      shutterResult.value = `已生成 ${name}`;
+    }
+  } catch (error) {
+    shutterError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    savingShutter.value = false;
+  }
+}
 
 function openDocumentation(event: MouseEvent, path = "") {
   if (isTauri()) {
@@ -237,7 +272,10 @@ function openDocumentation(event: MouseEvent, path = "") {
     </aside>
 
     <div class="workspace">
-      <main class="main-content" :key="page">
+      <KeepAlive>
+        <ZrvTool v-if="page === 'zrv'" />
+      </KeepAlive>
+      <main v-if="page !== 'zrv'" class="main-content" :key="page">
         <template v-if="page === 'overview'">
           <section class="hero" aria-labelledby="hero-title">
             <div class="hero-content">
@@ -304,20 +342,16 @@ function openDocumentation(event: MouseEvent, path = "") {
           <div class="tool-heading" :class="currentTool.id">
             <span class="tool-icon"><component :is="currentTool.icon" :size="25" :stroke-width="1.7" /></span>
             <div><h1>{{ currentTool.title }}</h1><p>{{ currentTool.description }}</p></div>
-            <span class="preview-label">界面预览</span>
+            <span v-if="page === 'firmware'" class="preview-label">界面预览</span>
           </div>
 
           <div class="tool-form">
             <section class="form-section" aria-labelledby="input-title">
               <h2 id="input-title">源文件</h2>
-              <FilePicker v-if="page === 'firmware'" v-model="files.firmware" accept=".bin" :pattern="/\.bin$/i" hint="选择或拖入尼康原厂 Z7_2_0170.bin" />
-              <template v-else-if="page === 'shutter'">
-                <FilePicker v-model="files.shutter" accept=".wav,.mp3,.flac,.m4a,.ogg,.aac,.opus,.aiff" :pattern="/\.(wav|mp3|flac|m4a|ogg|aac|opus|aiff)$/i" hint="选择或拖入 WAV、MP3、FLAC 等音频文件" />
-                <audio v-if="soundPreview" :src="soundPreview" controls preload="metadata" aria-label="试听源音频" />
-              </template>
+              <FilePicker v-if="page === 'firmware'" v-model="firmwareFile" accept=".bin" :pattern="/\.bin$/i" hint="选择或拖入尼康原厂 Z7_2_0170.bin" />
               <template v-else>
-                <FilePicker v-model="files.zrv" :pattern="/\.(zrv|z\d{2,})$/i" hint="选择或拖入 .ZRV 首段或 .Z00 等续段" />
-                <FilePicker v-if="zrvMode === 'sync'" v-model="companion" accept=".mov,.mp4" :pattern="/\.(mov|mp4)$/i" hint="选择或拖入对应的 MOV / MP4 视频" />
+                <FilePicker v-model="shutterFile" accept=".wav,.mp3,.flac,.m4a,.ogg,.aac,.opus,.aif,.aiff" :pattern="/\.(wav|mp3|flac|m4a|ogg|aac|opus|aif|aiff)$/i" hint="选择或拖入 WAV、MP3、FLAC 等音频文件" />
+                <audio v-if="soundPreview" :src="soundPreview" controls preload="metadata" aria-label="试听源音频" />
               </template>
             </section>
 
@@ -329,7 +363,7 @@ function openDocumentation(event: MouseEvent, path = "") {
                   <div><dt>输出文件</dt><dd>Z7_2_0170.bin 和 JSON 校验报告</dd></div>
                 </dl>
               </template>
-              <template v-else-if="page === 'shutter'">
+              <template v-else>
                 <div class="form-fields">
                   <label>卡上文件名
                     <select v-model="slot">
@@ -343,25 +377,22 @@ function openDocumentation(event: MouseEvent, path = "") {
                     </select>
                   </label>
                 </div>
-                <p class="field-note">48 kHz · 16 位 PCM · 最长 1 秒</p>
-              </template>
-              <template v-else>
-                <div class="form-fields">
-                  <label>处理方式
-                    <select v-model="zrvMode">
-                      <option value="info">仅查看片段信息</option>
-                      <option value="source">按 ZRV 时间线导出 CinemaDNG</option>
-                      <option value="sync">按 MOV / MP4 时间线导出 CinemaDNG</option>
-                    </select>
-                  </label>
-                </div>
-                <p class="field-note">选择首段可处理同名续段，选择单独续段可处理该段。</p>
+                <p class="field-note">取源音频前 1 秒，输出 48 kHz、16 位 PCM WAV。</p>
               </template>
             </section>
 
-            <div class="form-footer">
+            <div v-if="page === 'firmware'" class="form-footer">
               <p><CircleHelp :size="16" /> 当前为界面预览，处理功能待接入。</p>
-              <button type="button" class="primary-button" disabled><ArrowDownToLine :size="17" /> {{ page === 'zrv' && zrvMode !== 'info' ? '导出 CinemaDNG' : currentTool.action }}</button>
+              <button type="button" class="primary-button" disabled><ArrowDownToLine :size="17" /> 生成宿主固件</button>
+            </div>
+            <div v-else class="form-footer">
+              <div class="tool-feedback">
+                <p v-if="shutterError" class="tool-error" role="alert">{{ shutterError }}</p>
+                <p v-else-if="shutterResult" role="status">{{ shutterResult }}</p>
+              </div>
+              <button type="button" class="primary-button" :disabled="!shutterFile || savingShutter" @click="saveShutter">
+                <ArrowDownToLine :size="17" /> {{ savingShutter ? '处理中…' : '保存 WAV…' }}
+              </button>
             </div>
           </div>
 

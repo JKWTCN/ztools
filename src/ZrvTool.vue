@@ -1,0 +1,219 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { ArrowDownToLine, ExternalLink, Film, FolderOpen } from "@lucide/vue";
+
+interface ClipInfo {
+  width: number;
+  height: number;
+  fps: number;
+  frames: number;
+  parts: number;
+  droppedFrames: number;
+  audio: string;
+  blackLevel: number | null;
+  endLabel: string;
+}
+
+interface Progress {
+  done: number;
+  total: number;
+}
+
+const guide = "https://github.com/JKWTCN/z7ii-extensions/blob/main/tools/zrv_cinemadng/README.md";
+const desktop = isTauri();
+const source = ref("");
+const movie = ref("");
+const mode = ref<"info" | "source" | "sync">("info");
+const busy = ref<"choose" | "inspect" | "export" | null>(null);
+const cancelling = ref(false);
+const info = ref<ClipInfo | null>(null);
+const progress = ref<Progress | null>(null);
+const result = ref("");
+const error = ref("");
+const canSync = computed(() => /\.zrv$/i.test(source.value));
+const action = computed(() => mode.value === "info" ? "读取片段信息" : "导出 CinemaDNG…");
+
+function filename(path: string) {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+function parentFolder(path: string) {
+  const separator = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+  // Include the separator so root directories such as C:\ remain absolute.
+  return separator >= 0 ? path.slice(0, separator + 1) : undefined;
+}
+
+async function chooseSource() {
+  busy.value = "choose";
+  error.value = "";
+  try {
+    const path = await open({ title: "选择 .ZRV 首段或 .Z00 等续段" });
+    if (!path) return;
+    if (!/\.(zrv|z\d{2,})$/i.test(path)) throw new Error("请选择 .ZRV 首段或 .Z00 等续段。");
+    if (source.value !== path) {
+      source.value = path;
+      movie.value = "";
+      info.value = null;
+      result.value = "";
+      if (!canSync.value && mode.value === "sync") mode.value = "source";
+    }
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    busy.value = null;
+  }
+}
+
+async function chooseMovie() {
+  busy.value = "choose";
+  error.value = "";
+  try {
+    const path = await open({
+      title: "选择与 ZRV 首段同名的同步视频",
+      defaultPath: parentFolder(source.value),
+      filters: [{ name: "同步视频", extensions: ["mov", "mp4"] }],
+    });
+    if (path) movie.value = path;
+  } catch (failure) {
+    error.value = String(failure);
+  } finally {
+    busy.value = null;
+  }
+}
+
+async function run() {
+  if (!source.value || busy.value) return;
+  error.value = "";
+  result.value = "";
+  progress.value = null;
+  try {
+    if (mode.value === "info") {
+      busy.value = "inspect";
+      info.value = await invoke<ClipInfo>("inspect_zrv", { source: source.value });
+      return;
+    }
+
+    busy.value = "choose";
+    const folder = await open({
+      title: "选择 CinemaDNG 输出位置",
+      directory: true,
+      defaultPath: parentFolder(source.value),
+    });
+    if (!folder) return;
+    busy.value = "export";
+    const channel = new Channel<Progress>();
+    channel.onmessage = (message) => { progress.value = message; };
+    const output = await invoke<string | null>("export_zrv", {
+      source: source.value,
+      folder,
+      movie: mode.value === "sync" ? movie.value : null,
+      progress: channel,
+    });
+    result.value = output ? `已导出到 ${output}` : "已取消导出。";
+  } catch (failure) {
+    error.value = String(failure);
+  } finally {
+    busy.value = null;
+    cancelling.value = false;
+  }
+}
+
+async function cancelExport() {
+  cancelling.value = true;
+  try {
+    await invoke("cancel_zrv_export");
+  } catch (failure) {
+    error.value = String(failure);
+    cancelling.value = false;
+  }
+}
+
+function openGuide(event: MouseEvent) {
+  if (desktop) {
+    event.preventDefault();
+    void openUrl(guide);
+  }
+}
+</script>
+
+<template>
+  <main class="main-content">
+    <div class="tool-heading zrv">
+      <span class="tool-icon"><Film :size="25" :stroke-width="1.7" /></span>
+      <div><h1>ZRV 解析</h1><p>查看 RAW 视频信息并导出 CinemaDNG。</p></div>
+    </div>
+
+    <div class="tool-form">
+      <section class="form-section" aria-labelledby="zrv-source-title">
+        <h2 id="zrv-source-title">源文件</h2>
+        <button type="button" class="file-drop" :disabled="!desktop || busy !== null" @click="chooseSource">
+          <FolderOpen :size="21" :stroke-width="1.8" />
+          <span class="file-caption">
+            <strong>{{ source ? filename(source) : '选择 ZRV 文件' }}</strong>
+            <small>{{ source || '选择 .ZRV 首段或 .Z00 等续段' }}</small>
+          </span>
+          <span class="browse-button">浏览…</span>
+        </button>
+        <button v-if="mode === 'sync'" type="button" class="file-drop zrv-companion" :disabled="busy !== null" @click="chooseMovie">
+          <FolderOpen :size="21" :stroke-width="1.8" />
+          <span class="file-caption">
+            <strong>{{ movie ? filename(movie) : '选择同步视频' }}</strong>
+            <small>{{ movie || '选择与 ZRV 首段同名的 MOV 或 MP4' }}</small>
+          </span>
+          <span class="browse-button">浏览…</span>
+        </button>
+      </section>
+
+      <section class="form-section" aria-labelledby="zrv-output-title">
+        <h2 id="zrv-output-title">输出设置</h2>
+        <div class="form-fields">
+          <label>处理方式
+            <select v-model="mode" :disabled="busy !== null">
+              <option value="info">仅查看片段信息</option>
+              <option value="source">按 ZRV 时间线导出 CinemaDNG</option>
+              <option value="sync" :disabled="!canSync">按 MOV / MP4 时间线导出 CinemaDNG</option>
+            </select>
+          </label>
+        </div>
+        <p class="field-note">选择首段可处理同名续段，选择单独续段可处理该段。</p>
+      </section>
+
+      <section v-if="info" class="form-section" aria-labelledby="zrv-info-title">
+        <h2 id="zrv-info-title">片段信息</h2>
+        <dl class="output-details">
+          <div><dt>分辨率</dt><dd>{{ info.width }} × {{ info.height }}</dd></div>
+          <div><dt>帧率</dt><dd>{{ info.fps.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) }} fps</dd></div>
+          <div><dt>帧数</dt><dd>{{ info.frames }} 帧 · {{ info.parts }} 段</dd></div>
+          <div><dt>超时帧</dt><dd>{{ info.droppedFrames }}</dd></div>
+          <div><dt>音轨</dt><dd>{{ info.audio }}</dd></div>
+          <div><dt>黑电平</dt><dd>{{ info.blackLevel ?? '未记录' }}</dd></div>
+        </dl>
+        <p class="field-note">{{ info.endLabel }}</p>
+      </section>
+
+      <div class="form-footer">
+        <div class="tool-feedback" aria-live="polite">
+          <p v-if="!desktop">请在 ztools 桌面应用中打开 ZRV 文件。</p>
+          <p v-else-if="busy === 'inspect'">正在读取片段信息…</p>
+          <template v-else-if="busy === 'export'">
+            <p>{{ cancelling ? '正在取消…' : progress ? `已处理 ${progress.done} / ${progress.total} 帧` : '正在准备导出…' }}</p>
+            <progress :value="progress?.done" :max="progress?.total" aria-label="导出进度" />
+          </template>
+          <p v-if="error" class="tool-error" role="alert">{{ error }}</p>
+          <p v-else-if="result" role="status">{{ result }}</p>
+        </div>
+        <button v-if="busy === 'export'" type="button" class="primary-button" :disabled="cancelling" @click="cancelExport">取消导出</button>
+        <button v-else type="button" class="primary-button" :disabled="!desktop || !source || busy !== null || (mode === 'sync' && !movie)" @click="run">
+          <ArrowDownToLine :size="17" /> {{ action }}
+        </button>
+      </div>
+    </div>
+
+    <a class="tool-help" :href="guide" target="_blank" rel="noopener noreferrer" @click="openGuide">
+      查看工具文档 <ExternalLink :size="14" />
+    </a>
+  </main>
+</template>
