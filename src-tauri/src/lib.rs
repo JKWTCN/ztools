@@ -352,6 +352,38 @@ async fn import_card_modules(
     .await
 }
 
+#[tauri::command]
+fn set_caption_color(window: tauri::WebviewWindow, color: &str) -> Result<(), String> {
+    #[cfg(not(windows))]
+    let _ = (window, color);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{
+            Foundation::{E_INVALIDARG, E_NOTIMPL},
+            Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute},
+        };
+        let rgb = color
+            .strip_prefix('#')
+            .filter(|hex| hex.len() == 6)
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .ok_or("Invalid caption color")?;
+        let color_ref = rgb.swap_bytes() >> 8;
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+        let result = unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0,
+                DWMWA_CAPTION_COLOR as u32,
+                std::ptr::from_ref(&color_ref).cast(),
+                size_of::<u32>() as u32,
+            )
+        };
+        if result < 0 && !matches!(result, E_INVALIDARG | E_NOTIMPL) {
+            return Err(format!("DwmSetWindowAttribute failed: {result:#010x}"));
+        }
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -360,6 +392,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            set_caption_color,
             list_cards,
             read_module_version,
             read_card_references,

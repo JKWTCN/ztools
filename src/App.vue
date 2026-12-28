@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { language, nativeMessage, t } from "./i18n";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -119,7 +120,7 @@ const dedicatedTool = computed(() => page.value === "zrv" || page.value === "lut
   page.value === "parsek" || page.value === "nefxRepair" || page.value === "pixelshift");
 const sidebarPreference = localStorage.getItem("ztools.sidebar-collapsed");
 const sidebarCollapsed = ref(sidebarPreference === null ? !isTauri() && matchMedia("(max-width: 490px)").matches : sidebarPreference === "true");
-const sidebarAction = computed(() => sidebarCollapsed.value ? "展开侧栏" : "折叠侧栏");
+const sidebarAction = computed(() => sidebarCollapsed.value ? t('展开侧栏') : t('折叠侧栏'));
 const savedAppearance = localStorage.getItem("ztools.appearance");
 const appearance = ref<Appearance>(savedAppearance === "light" || savedAppearance === "dark" ? savedAppearance : "system");
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
@@ -200,9 +201,14 @@ watch(sidebarCollapsed, (collapsed) => {
 });
 
 function applyAppearance() {
-  document.documentElement.dataset.appearance = appearance.value === "system"
+  const root = document.documentElement;
+  root.dataset.appearance = appearance.value === "system"
     ? (systemTheme.matches ? "dark" : "light")
     : appearance.value;
+  if (desktop) {
+    const color = getComputedStyle(root).getPropertyValue("--sidebar-background").trim();
+    void invoke("set_caption_color", { color }).catch(console.error);
+  }
 }
 
 watch(appearance, async (preference, _, onCleanup) => {
@@ -245,12 +251,12 @@ async function saveShutter(toCard = false) {
       const backup = await invoke<string | null>("write_shutter_to_card", {
         cardId: card.id, slot: selectedSlot, data: Array.from(new Uint8Array(wave)),
       });
-      shutterResult.value = `已写入 ${card.root}${name}${backup ? `。原文件备份于 ${backup}` : ""}`;
+      shutterResult.value = t('已写入 {0}{1}{2}', [card.root, name, backup ? t('。原文件备份于 {0}', [backup]) : ""]);
     } else if (desktop) {
       const path = await save({ defaultPath: name, filters: [{ name: "PCM WAV", extensions: ["wav"] }] });
       if (!path) return;
       await invoke("save_shutter_wav", { path, data: Array.from(new Uint8Array(wave)) });
-      shutterResult.value = `已保存到 ${path}`;
+      shutterResult.value = t('已保存到 {0}', [path]);
     } else {
       const url = URL.createObjectURL(new Blob([wave], { type: "audio/wav" }));
       const link = document.createElement("a");
@@ -258,7 +264,7 @@ async function saveShutter(toCard = false) {
       link.download = name;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      shutterResult.value = `已生成 ${name}`;
+      shutterResult.value = t('已生成 {0}', [name]);
     }
   } catch (error) {
     shutterError.value = error instanceof Error ? error.message : String(error);
@@ -272,8 +278,8 @@ async function chooseFirmwarePath(which: "source" | "folder") {
   hostError.value = "";
   try {
     const path = which === "source"
-      ? await open({ title: "选择原厂 Nikon Z 7 II C 1.70 固件", defaultPath: toolCard.value?.root, filters: [{ name: "固件 BIN", extensions: ["bin"] }] })
-      : await open({ title: "选择宿主固件输出文件夹", directory: true });
+      ? await open({ title: t('选择原厂 Nikon Z 7 II C 1.70 固件'), defaultPath: toolCard.value?.root, filters: [{ name: t('固件 BIN'), extensions: ["bin"] }] })
+      : await open({ title: t('选择宿主固件输出文件夹'), directory: true });
     if (!path) return;
     if (which === "source") firmwareFile.value = path;
     else firmwareFolder.value = path;
@@ -289,7 +295,7 @@ async function chooseFirmwarePath(which: "source" | "folder") {
 async function buildHost() {
   if (!firmwareFile.value || !firmwareFolder.value || hostBusy.value) return;
   hostBusy.value = true;
-  hostStatus.value = "正在准备生成宿主固件…";
+  hostStatus.value = t('正在准备生成宿主固件…');
   hostError.value = "";
   hostResult.value = null;
   hostCardResult.value = "";
@@ -319,19 +325,19 @@ async function writeHost(mode: "build" | "copy") {
   try {
     if (!source) {
       source = (await open({
-        title: "选择已生成的 1.70-r5 宿主固件",
-        filters: [{ name: "宿主固件 BIN", extensions: ["bin"] }],
+        title: t('选择已生成的 1.70-r5 宿主固件'),
+        filters: [{ name: t('宿主固件 BIN'), extensions: ["bin"] }],
       })) ?? undefined;
       if (!source) return;
     }
-    if (!await confirmCardWrite(card, "宿主固件 Z7_2_0170.bin")) return;
-    hostStatus.value = mode === "build" ? "正在准备生成宿主固件…" : "正在准备写卡…";
+    if (!await confirmCardWrite(card, t('宿主固件 Z7_2_0170.bin'))) return;
+    hostStatus.value = mode === "build" ? t('正在准备生成宿主固件…') : t('正在准备写卡…');
     const progress = new Channel<string>();
     progress.onmessage = (stage) => { hostStatus.value = stage; };
     const result = await invoke<HostCardResult>("write_host_to_card", {
       source, cardId: card.id, build: mode === "build", progress,
     });
-    hostCardResult.value = `已写入并校验 ${result.path}${result.backupPath ? `。原文件备份于 ${result.backupPath}` : ""}`;
+    hostCardResult.value = t('已写入并校验 {0}{1}', [result.path, result.backupPath ? t('。原文件备份于 {0}', [result.backupPath]) : ""]);
     void refreshCards().catch(console.error);
   } catch (error) {
     hostError.value = String(error);
@@ -351,7 +357,7 @@ function openDocumentation(event: MouseEvent, path = "") {
 
 <template>
   <div class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
-    <aside class="sidebar" aria-label="侧栏">
+    <aside class="sidebar" :aria-label="t('侧栏')">
       <button
         type="button"
         class="sidebar-toggle"
@@ -364,20 +370,20 @@ function openDocumentation(event: MouseEvent, path = "") {
         <Menu :size="19" :stroke-width="1.8" />
       </button>
 
-      <nav id="sidebar-navigation" class="navigation" aria-label="工作台导航">
+      <nav id="sidebar-navigation" class="navigation" :aria-label="t('工作台导航')">
         <div class="nav-group">
-          <p v-if="cards.length" class="nav-label">存储卡</p>
+          <p v-if="cards.length" class="nav-label">{{ t('存储卡') }}</p>
           <button
             v-else
             type="button"
             class="nav-item"
-            aria-label="存储卡管理"
-            :title="sidebarCollapsed ? '存储卡管理' : undefined"
+            :aria-label="t('存储卡管理')"
+            :title="sidebarCollapsed ? t('存储卡管理') : undefined"
             :aria-current="page === 'card' ? 'page' : undefined"
             @click="selectCard('')"
           >
             <HardDrive :size="17" :stroke-width="1.8" />
-            <span>存储卡管理</span>
+            <span>{{ t('存储卡管理') }}</span>
           </button>
           <button
             v-for="card in cards"
@@ -385,48 +391,48 @@ function openDocumentation(event: MouseEvent, path = "") {
             type="button"
             class="nav-item card-nav-item"
             :aria-current="page === 'card' && cardId === card.id ? 'page' : undefined"
-            :aria-label="`${card.label || '模块存储卡'} ${card.root}`"
-            :title="`${card.label || '模块存储卡'} ${card.root}`"
+            :aria-label="`${card.label || t('模块存储卡')} ${card.root}`"
+            :title="`${card.label || t('模块存储卡')} ${card.root}`"
             @click="selectCard(card.id)"
           >
             <HardDrive :size="17" :stroke-width="1.8" />
-            <span>{{ card.label || '存储卡' }} <small v-if="card.root[1] === ':'">{{ card.root.slice(0, 2) }}</small></span>
+            <span>{{ card.label || t('存储卡') }} <small v-if="card.root[1] === ':'">{{ card.root.slice(0, 2) }}</small></span>
           </button>
         </div>
         <div class="nav-group">
-          <p class="nav-label">工作区</p>
-          <button type="button" class="nav-item" aria-label="总览" :title="sidebarCollapsed ? '总览' : undefined" :aria-current="page === 'overview' ? 'page' : undefined" @click="page = 'overview'">
+          <p class="nav-label">{{ t('工作区') }}</p>
+          <button type="button" class="nav-item" :aria-label="t('总览')" :title="sidebarCollapsed ? t('总览') : undefined" :aria-current="page === 'overview' ? 'page' : undefined" @click="page = 'overview'">
             <LayoutGrid :size="17" :stroke-width="1.8" />
-            <span>总览</span>
+            <span>{{ t('总览') }}</span>
           </button>
         </div>
         <div class="nav-group">
-          <p class="nav-label">工具</p>
+          <p class="nav-label">{{ t('工具') }}</p>
           <button
             v-for="tool in tools"
             :key="tool.id"
             type="button"
             class="nav-item"
-            :aria-label="tool.title"
-            :title="sidebarCollapsed ? tool.title : undefined"
+            :aria-label="t(tool.title)"
+            :title="sidebarCollapsed ? t(tool.title) : undefined"
             :aria-current="page === tool.id ? 'page' : undefined"
             @click="openTool(tool.id)"
           >
             <component :is="tool.icon" :size="18" :stroke-width="1.8" />
-            <span>{{ tool.title }}</span>
+            <span>{{ t(tool.title) }}</span>
           </button>
         </div>
       </nav>
 
       <div class="sidebar-foot">
-        <a class="nav-item" aria-label="项目文档" :title="sidebarCollapsed ? '项目文档' : undefined" :href="guideUrl" target="_blank" rel="noopener noreferrer" @click="openDocumentation($event)">
+        <a class="nav-item" :aria-label="t('项目文档')" :title="sidebarCollapsed ? t('项目文档') : undefined" :href="guideUrl" target="_blank" rel="noopener noreferrer" @click="openDocumentation($event)">
           <BookOpen :size="17" :stroke-width="1.8" />
-          <span>项目文档</span>
+          <span>{{ t('项目文档') }}</span>
           <ExternalLink class="nav-external" :size="13" />
         </a>
-        <button type="button" class="nav-item" aria-label="设置" :title="sidebarCollapsed ? '设置' : undefined" :aria-current="page === 'settings' ? 'page' : undefined" @click="page = 'settings'">
+        <button type="button" class="nav-item" :aria-label="t('设置')" :title="sidebarCollapsed ? t('设置') : undefined" :aria-current="page === 'settings' ? 'page' : undefined" @click="page = 'settings'">
           <Settings :size="17" :stroke-width="1.8" />
-          <span>设置</span>
+          <span>{{ t('设置') }}</span>
         </button>
         <div class="app-version">ztools <span>v0.1.0</span></div>
       </div>
@@ -434,8 +440,8 @@ function openDocumentation(event: MouseEvent, path = "") {
 
     <div class="workspace">
       <div v-if="toolCard && currentTool" class="tool-card-context">
-        <button type="button" class="card-button" @click="selectCard(toolCard.id, true)">返回存储卡工具</button>
-        <span>{{ toolCard.label || "模块存储卡" }} · {{ toolCard.root }}</span>
+        <button type="button" class="card-button" @click="selectCard(toolCard.id, true)">{{ t('返回存储卡工具') }}</button>
+        <span>{{ toolCard.label || t('模块存储卡') }} · {{ toolCard.root }}</span>
       </div>
       <KeepAlive>
         <ZrvTool v-if="page === 'zrv'" :source-folder="toolCard?.root" />
@@ -448,20 +454,20 @@ function openDocumentation(event: MouseEvent, path = "") {
           <section class="hero" aria-labelledby="hero-title">
             <div class="hero-content">
               <p class="hero-kicker">Z7II EXTENSIONS</p>
-              <h1 id="hero-title">Z 7II 工具台</h1>
-              <p class="hero-description">准备扩展固件、快门音效与 RAW 视频素材。</p>
+              <h1 id="hero-title">{{ t('Z 7II 工具台') }}</h1>
+              <p class="hero-description">{{ t('准备扩展固件、快门音效与 RAW 视频素材。') }}</p>
               <span class="hero-compatibility"><Camera :size="15" /> Nikon Z 7II <span aria-hidden="true">·</span> C 1.70</span>
             </div>
           </section>
 
           <section class="tool-section" aria-labelledby="tools-title">
-            <h2 id="tools-title">工具</h2>
+            <h2 id="tools-title">{{ t('工具') }}</h2>
             <ToolGrid :tools="tools" @select="openTool" />
           </section>
 
           <a class="documentation" :href="guideUrl + '/blob/main/docs/quick-start.md'" target="_blank" rel="noopener noreferrer" @click="openDocumentation($event, '/blob/main/docs/quick-start.md')">
             <span class="documentation-icon"><BookOpen :size="20" :stroke-width="1.7" /></span>
-            <span class="documentation-text"><strong>快速开始</strong><small>查看相机兼容性、宿主固件安装与存储卡配置。</small></span>
+            <span class="documentation-text"><strong>{{ t('快速开始') }}</strong><small>{{ t('查看相机兼容性、宿主固件安装与存储卡配置。') }}</small></span>
             <ExternalLink :size="16" :stroke-width="1.8" />
           </a>
         </template>
@@ -475,135 +481,148 @@ function openDocumentation(event: MouseEvent, path = "") {
         <section v-else-if="page === 'card'" class="card-device">
           <span class="profile-icon"><HardDrive :size="23" :stroke-width="1.7" /></span>
           <div>
-            <h1>存储卡管理</h1>
-            <p>插入 FAT32 或 exFAT 存储卡后，可写入宿主固件、模块和外部文件。</p>
+            <h1>{{ t('存储卡管理') }}</h1>
+            <p>{{ t('插入 FAT32 或 exFAT 存储卡后，可写入宿主固件、模块和外部文件。') }}</p>
           </div>
         </section>
 
         <template v-else-if="page === 'settings'">
-          <h1 class="settings-title">设置</h1>
-          <section class="tool-form form-section" aria-label="外观设置">
+          <h1 class="settings-title">{{ t('设置') }}</h1>
+          <section class="tool-form form-section" :aria-label="t('外观设置')">
             <fieldset class="appearance-options">
-              <legend>外观</legend>
+              <legend>{{ t('外观') }}</legend>
               <label>
                 <input v-model="appearance" type="radio" name="appearance" value="system" />
                 <Monitor :size="18" :stroke-width="1.8" />
-                跟随系统
+                {{ t('跟随系统') }}
               </label>
               <label>
                 <input v-model="appearance" type="radio" name="appearance" value="light" />
                 <Sun :size="18" :stroke-width="1.8" />
-                浅色
+                {{ t('浅色') }}
               </label>
               <label>
                 <input v-model="appearance" type="radio" name="appearance" value="dark" />
                 <Moon :size="18" :stroke-width="1.8" />
-                深色
+                {{ t('深色') }}
               </label>
             </fieldset>
-            <p v-if="titleBarError" class="file-error" role="status">窗口标题栏主题切换失败。</p>
+            <p v-if="titleBarError" class="file-error" role="status">{{ t('窗口标题栏主题切换失败。') }}</p>
+          </section>
+          <section class="tool-form form-section language-settings" :aria-label="t('语言设置')">
+            <fieldset class="appearance-options">
+              <legend>{{ t('语言') }}</legend>
+              <label>
+                <input v-model="language" type="radio" name="language" value="zh-CN" />
+                <span lang="zh-CN">简体中文</span>
+              </label>
+              <label>
+                <input v-model="language" type="radio" name="language" value="en" />
+                <span lang="en">English</span>
+              </label>
+            </fieldset>
           </section>
         </template>
 
         <template v-else-if="currentTool">
           <div class="tool-heading" :class="currentTool.id">
             <span class="tool-icon"><component :is="currentTool.icon" :size="25" :stroke-width="1.7" /></span>
-            <div><h1>{{ currentTool.title }}</h1><p>{{ currentTool.description }}</p></div>
+            <div><h1>{{ t(currentTool.title) }}</h1><p>{{ t(currentTool.description) }}</p></div>
           </div>
 
           <div class="tool-form">
             <section class="form-section" aria-labelledby="input-title">
-              <h2 id="input-title">源文件</h2>
+              <h2 id="input-title">{{ t('源文件') }}</h2>
               <button v-if="page === 'firmware'" type="button" class="file-drop" :disabled="!desktop || hostBusy" @click="chooseFirmwarePath('source')">
                 <FolderOpen :size="21" :stroke-width="1.8" />
-                <span class="file-caption"><strong>选择原厂固件</strong><small>{{ firmwareFile || 'Nikon Z 7 II C 1.70 · Z7_2_0170.bin' }}</small></span>
-                <span class="browse-button">浏览…</span>
+                <span class="file-caption"><strong>{{ t('选择原厂固件') }}</strong><small>{{ firmwareFile || 'Nikon Z 7 II C 1.70 · Z7_2_0170.bin' }}</small></span>
+                <span class="browse-button">{{ t('浏览…') }}</span>
               </button>
               <template v-else>
-                <FilePicker v-model="shutterFile" accept=".wav,.mp3,.flac,.m4a,.ogg,.aac,.opus,.aif,.aiff" :pattern="/\.(wav|mp3|flac|m4a|ogg|aac|opus|aif|aiff)$/i" hint="选择或拖入 WAV、MP3、FLAC 等音频文件" />
-                <audio v-if="soundPreview" :src="soundPreview" controls preload="metadata" aria-label="试听源音频" />
+                <FilePicker v-model="shutterFile" accept=".wav,.mp3,.flac,.m4a,.ogg,.aac,.opus,.aif,.aiff" :pattern="/\.(wav|mp3|flac|m4a|ogg|aac|opus|aif|aiff)$/i" :hint="t('选择或拖入 WAV、MP3、FLAC 等音频文件')" />
+                <audio v-if="soundPreview" :src="soundPreview" controls preload="metadata" :aria-label="t('试听源音频')" />
               </template>
             </section>
 
             <section v-if="desktop" class="form-section" aria-labelledby="tool-card-target">
-              <h2 id="tool-card-target">写入存储卡</h2>
+              <h2 id="tool-card-target">{{ t('写入存储卡') }}</h2>
               <div class="form-fields">
                 <CardTarget v-model="writeCardId" :cards="cards" :disabled="hostBusy || savingShutter" />
               </div>
-              <p v-if="page === 'firmware' && writeCard" class="field-note">卡根目录 · Z7_2_0170.bin</p>
+              <p v-if="page === 'firmware' && writeCard" class="field-note">{{ t('卡根目录 · Z7_2_0170.bin') }}</p>
             </section>
 
             <section class="form-section output-section" aria-labelledby="output-title">
-              <h2 id="output-title">输出设置</h2>
+              <h2 id="output-title">{{ t('输出设置') }}</h2>
               <template v-if="page === 'firmware'">
                 <button type="button" class="file-drop" :disabled="!desktop || hostBusy" @click="chooseFirmwarePath('folder')">
                   <FolderOpen :size="21" :stroke-width="1.8" />
-                  <span class="file-caption"><strong>选择输出文件夹</strong><small>{{ firmwareFolder || 'Z7_2_0170.bin 和 JSON 校验报告' }}</small></span>
-                  <span class="browse-button">浏览…</span>
+                  <span class="file-caption"><strong>{{ t('选择输出文件夹') }}</strong><small>{{ firmwareFolder || t('Z7_2_0170.bin 和 JSON 校验报告') }}</small></span>
+                  <span class="browse-button">{{ t('浏览…') }}</span>
                 </button>
-                <p class="field-note">宿主版本 1.70-r5</p>
+                <p class="field-note">{{ t('宿主版本 1.70-r5') }}</p>
               </template>
               <template v-else>
                 <div class="form-fields">
-                  <label>卡上文件名
+                  <label>{{ t('卡上文件名') }}
                     <select v-model="slot">
                       <option v-for="number in 5" :key="number" :value="number">SHUTTER{{ number }}.WAV</option>
                     </select>
                   </label>
-                  <label>声道
+                  <label>{{ t('声道') }}
                     <select v-model="channels">
-                      <option value="mono">单声道</option>
-                      <option value="stereo">双声道</option>
+                      <option value="mono">{{ t('单声道') }}</option>
+                      <option value="stereo">{{ t('双声道') }}</option>
                     </select>
                   </label>
                 </div>
-                <p class="field-note">取源音频前 1 秒，输出 48 kHz、16 位 PCM WAV。</p>
+                <p class="field-note">{{ t('取源音频前 1 秒，输出 48 kHz、16 位 PCM WAV。') }}</p>
               </template>
             </section>
 
             <section v-if="page === 'firmware' && hostResult" class="form-section" aria-labelledby="host-result">
-              <h2 id="host-result">生成结果</h2>
+              <h2 id="host-result">{{ t('生成结果') }}</h2>
               <dl class="output-details">
-                <div><dt>宿主固件</dt><dd>{{ hostResult.firmware }}</dd></div>
-                <div><dt>校验报告</dt><dd>{{ hostResult.report }}</dd></div>
+                <div><dt>{{ t('宿主固件') }}</dt><dd>{{ hostResult.firmware }}</dd></div>
+                <div><dt>{{ t('校验报告') }}</dt><dd>{{ hostResult.report }}</dd></div>
                 <div><dt>SHA-256</dt><dd>{{ hostResult.sha256 }}</dd></div>
               </dl>
             </section>
             <div v-if="page === 'firmware'" class="form-footer">
               <div class="tool-feedback">
-                <p v-if="!desktop">请在 ztools 桌面应用中生成宿主固件。</p>
-                <p v-else-if="hostError" class="tool-error" role="alert">{{ hostError }}</p>
-                <p v-else-if="hostStatus || hostCardResult || hostResult" role="status">{{ hostStatus || hostCardResult || '宿主固件已生成。' }}</p>
+                <p v-if="!desktop">{{ t('请在 ztools 桌面应用中生成宿主固件。') }}</p>
+                <p v-else-if="hostError" class="tool-error" role="alert">{{ nativeMessage(hostError) }}</p>
+                <p v-else-if="hostStatus || hostCardResult || hostResult" role="status">{{ nativeMessage(hostStatus) || hostCardResult || t('宿主固件已生成。') }}</p>
               </div>
               <div class="tool-actions">
-                <button type="button" class="card-button" :disabled="!desktop || !firmwareFile || !firmwareFolder || hostBusy" @click="buildHost">生成到文件夹</button>
+                <button type="button" class="card-button" :disabled="!desktop || !firmwareFile || !firmwareFolder || hostBusy" @click="buildHost">{{ t('生成到文件夹') }}</button>
                 <button v-if="writeCard" type="button" class="card-button" :disabled="hostBusy" @click="writeHost('copy')">
-                  {{ hostResult ? '复制生成的固件到卡' : '导入已生成的固件…' }}
+                  {{ hostResult ? t('复制生成的固件到卡') : t('导入已生成的固件…') }}
                 </button>
                 <button v-if="desktop" type="button" class="primary-button" :disabled="!firmwareFile || !writeCard || hostBusy" @click="writeHost('build')">
-                  <ArrowDownToLine :size="17" /> 生成并写卡
+                  <ArrowDownToLine :size="17" /> {{ t('生成并写卡') }}
                 </button>
                 <button v-if="writeCard && (hostResult || hostCardResult)" type="button" class="card-button" :disabled="hostBusy" @click="selectCard(writeCard.id)">
-                  到 {{ writeCard.root }} 安装或导入卡载插件和模块…
+                  {{ t('到 {0} 安装或导入卡载插件和模块…', [writeCard.root]) }}
                 </button>
               </div>
             </div>
             <div v-else class="form-footer">
               <div class="tool-feedback">
-                <p v-if="shutterError" class="tool-error" role="alert">{{ shutterError }}</p>
+                <p v-if="shutterError" class="tool-error" role="alert">{{ nativeMessage(shutterError) }}</p>
                 <p v-else-if="shutterResult" role="status">{{ shutterResult }}</p>
               </div>
               <div class="tool-actions">
-                <button type="button" class="card-button" :disabled="!shutterFile || savingShutter" @click="saveShutter()">保存 WAV…</button>
+                <button type="button" class="card-button" :disabled="!shutterFile || savingShutter" @click="saveShutter()">{{ t('保存 WAV…') }}</button>
                 <button v-if="desktop" type="button" class="primary-button" :disabled="!writeCard || !shutterFile || savingShutter" @click="saveShutter(true)">
-                  <ArrowDownToLine :size="17" /> {{ savingShutter ? '处理中…' : '转换并写卡' }}
+                  <ArrowDownToLine :size="17" /> {{ savingShutter ? t('处理中…') : t('转换并写卡') }}
                 </button>
               </div>
             </div>
           </div>
 
           <a class="tool-help" :href="guideUrl + currentTool.guide" target="_blank" rel="noopener noreferrer" @click="openDocumentation($event, currentTool.guide)">
-            查看工具文档 <ExternalLink :size="14" />
+            {{ t('查看工具文档') }} <ExternalLink :size="14" />
           </a>
         </template>
       </main>

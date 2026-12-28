@@ -79,6 +79,8 @@ fn export_lut(source: &Path, output: &Path) -> Result<LutExport, String> {
 pub struct ParsekOptions {
     correct_ca: bool,
     reference_motion: bool,
+    #[serde(default)]
+    english: bool,
 }
 
 #[derive(Serialize)]
@@ -108,7 +110,11 @@ pub async fn run_parsek(
             };
             let _ = progress.send(update);
         };
-        let language = Language::Chinese;
+        let language = if options.english {
+            Language::English
+        } else {
+            Language::Chinese
+        };
         let result = match output {
             Some(path) => parsek_nefx::merge(
                 &files,

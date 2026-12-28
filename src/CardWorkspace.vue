@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { language, nativeMessage, t } from "./i18n";
 import { computed, onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -56,11 +57,11 @@ const usedPercent = computed(() => props.card.size > 0
 
 const checkMessage = computed(() => {
   switch (checked.value?.comparison) {
-    case "older": return "发现可用更新。";
-    case "same": return props.card.files.length === moduleFiles.length ? "卡上模块已是最新正式版。" : "当前版本文件不完整，可以重新写入四个模块。";
-    case "newer": return "卡上版本高于最新正式版。";
-    case "unknown": return props.card.files.length ? "未能识别卡上版本，可以写入最新正式版。" : "这张卡可以安装最新正式版。";
-    default: return "从 GitHub 检查 Z7II Extensions 的最新正式版。";
+    case "older": return t('发现可用更新。');
+    case "same": return props.card.files.length === moduleFiles.length ? t('卡上模块已是最新正式版。') : t('当前版本文件不完整，可以重新写入四个模块。');
+    case "newer": return t('卡上版本高于最新正式版。');
+    case "unknown": return props.card.files.length ? t('未能识别卡上版本，可以写入最新正式版。') : t('这张卡可以安装最新正式版。');
+    default: return t('从 GitHub 检查 Z7II Extensions 的最新正式版。');
   }
 });
 
@@ -73,7 +74,7 @@ const canUpdate = computed(() => checked.value && (
 function formatBytes(bytes: number) {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   const unit = bytes > 0 ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1) : 0;
-  return `${(bytes / 1024 ** unit).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} ${units[unit]}`;
+  return `${(bytes / 1024 ** unit).toLocaleString(language.value, { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
 onMounted(async () => {
@@ -112,8 +113,8 @@ async function chooseLocalModules(folder: boolean) {
   versionError.value = "";
   try {
     const source = folder
-      ? await open({ title: "选择包含四个卡载 BIN 的文件夹", directory: true })
-      : await open({ title: "选择本地卡载模块 ZIP", filters: [{ name: "模块 ZIP", extensions: ["zip"] }] });
+      ? await open({ title: t('选择包含四个卡载 BIN 的文件夹'), directory: true })
+      : await open({ title: t('选择本地卡载模块 ZIP'), filters: [{ name: t('模块 ZIP'), extensions: ["zip"] }] });
     if (!source) return;
     const info = await invoke<LocalModuleInfo>("inspect_local_modules", { source });
     pending.value = { kind: "local", source, info };
@@ -144,8 +145,8 @@ async function updateCard() {
     checked.value = install.kind === "github" && checked.value
       ? { ...checked.value, installed: update.version, comparison: "same" }
       : null;
-    result.value = `${firstInstall ? "已安装" : "卡上版本为"} ${update.version}。`;
-    if (update.backupPath) result.value += ` 原模块备份于 ${update.backupPath}`;
+    result.value = firstInstall ? t('已安装 {0}。', [update.version]) : t('卡上版本为 {0}。', [update.version]);
+    if (update.backupPath) result.value += t(' 原模块备份于 {0}', [update.backupPath]);
     emit("refresh");
   } catch (error) {
     versionError.value = String(error);
@@ -166,14 +167,14 @@ function openRelease() {
     <header class="card-device">
       <span class="profile-icon"><HardDrive :size="23" :stroke-width="1.7" /></span>
       <div>
-        <h1>{{ card.label || '存储卡' }}</h1>
+        <h1>{{ card.label || t('存储卡') }}</h1>
         <p>{{ card.root }} · {{ card.fileSystem }}<template v-if="card.size"> · {{ formatBytes(card.size) }}</template></p>
       </div>
     </header>
 
-    <nav class="card-tabs" aria-label="存储卡管理">
+    <nav class="card-tabs" :aria-label="t('存储卡管理')">
       <button type="button" :aria-current="tab === 'version' ? 'page' : undefined" @click="tab = 'version'">
-        <Package :size="16" /> 安装与更新
+        <Package :size="16" /> {{ t('安装与更新') }}
       </button>
       <button
         v-for="asset in assetTabs"
@@ -183,66 +184,66 @@ function openRelease() {
         :disabled="applying"
         @click="tab = asset.id"
       >
-        <component :is="asset.icon" :size="16" /> {{ asset.label }}
+        <component :is="asset.icon" :size="16" /> {{ t(asset.label) }}
       </button>
       <button type="button" :aria-current="tab === 'tools' ? 'page' : undefined" :disabled="applying" @click="tab = 'tools'">
-        <LayoutGrid :size="16" /> 工具
+        <LayoutGrid :size="16" /> {{ t('工具') }}
       </button>
     </nav>
 
     <template v-if="tab === 'version'">
       <section class="card-panel" aria-labelledby="card-version">
-        <h2 id="card-version">卡载插件和模块</h2>
+        <h2 id="card-version">{{ t('卡载插件和模块') }}</h2>
         <dl class="card-facts">
-          <div><dt>当前版本</dt><dd>{{ versionLoading ? '读取中…' : installed ?? (card.files.length ? '无法识别' : '未安装') }}</dd></div>
-          <div><dt>GitHub 最新版</dt><dd>{{ checked?.release.version ?? '待检查' }}</dd></div>
+          <div><dt>{{ t('当前版本') }}</dt><dd>{{ versionLoading ? t('读取中…') : installed ?? (card.files.length ? t('无法识别') : t('未安装')) }}</dd></div>
+          <div><dt>{{ t('GitHub 最新版') }}</dt><dd>{{ checked?.release.version ?? t('待检查') }}</dd></div>
         </dl>
         <p class="field-note">{{ checkMessage }}</p>
         <div class="card-actions">
           <button v-if="!card.files.length" type="button" class="card-button card-button-accent" :disabled="checking !== null || applying || versionLoading" @click="checkUpdate(true)">
-            <Download :size="15" /> {{ checking === 'github' ? '正在检查 GitHub…' : '从 GitHub 安装最新模块…' }}
+            <Download :size="15" /> {{ checking === 'github' ? t('正在检查 GitHub…') : t('从 GitHub 安装最新模块…') }}
           </button>
           <button v-else type="button" class="card-button" :disabled="checking !== null || applying || versionLoading" @click="checkUpdate()">
-            <RefreshCw :size="15" /> {{ checking === 'github' ? '检查中…' : '检查更新' }}
+            <RefreshCw :size="15" /> {{ checking === 'github' ? t('检查中…') : t('检查更新') }}
           </button>
           <button v-if="canUpdate && !pending" type="button" class="card-button card-button-accent" :disabled="applying || checking !== null" @click="reviewGitHub">
-            <Download :size="15" /> {{ card.files.length ? '下载并更新' : '下载并安装' }}
+            <Download :size="15" /> {{ card.files.length ? t('下载并更新') : t('下载并安装') }}
           </button>
-          <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(false)">导入本地 ZIP…</button>
-          <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(true)">导入模块文件夹…</button>
+          <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(false)">{{ t('导入本地 ZIP…') }}</button>
+          <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(true)">{{ t('导入模块文件夹…') }}</button>
           <button v-if="checked" type="button" class="card-link" @click="openRelease">
-            发布说明 <ExternalLink :size="13" />
+            {{ t('发布说明') }} <ExternalLink :size="13" />
           </button>
         </div>
         <div v-if="pending" class="card-confirmation">
-          <p v-if="pending.kind === 'github'">从 GitHub 下载 {{ pending.release.assetName }}（{{ formatBytes(pending.release.size) }}）。</p>
-          <p v-else>本地模块 {{ pending.info.version }} · {{ pending.source }}</p>
-          <p>将主副入口插件和模块共四个 BIN 写入 {{ card.root }} 根目录。覆盖前会备份原文件。</p>
-          <p class="card-host-note">此卡载包要求相机已安装 1.70-r5 宿主。</p>
+          <p v-if="pending.kind === 'github'">{{ t('从 GitHub 下载') }} {{ pending.release.assetName }}（{{ formatBytes(pending.release.size) }}）。</p>
+          <p v-else>{{ t('本地模块') }} {{ pending.info.version }} · {{ pending.source }}</p>
+          <p>{{ t('将主副入口插件和模块共四个 BIN 写入 {0} 根目录。覆盖前会备份原文件。', [card.root]) }}</p>
+          <p class="card-host-note">{{ t('此卡载包要求相机已安装 1.70-r5 宿主。') }}</p>
           <div class="card-actions">
-            <button type="button" class="card-button card-button-accent" @click="updateCard">确认写入 {{ card.root }}</button>
-            <button type="button" class="card-button" @click="pending = null">取消</button>
+            <button type="button" class="card-button card-button-accent" @click="updateCard">{{ t('确认写入') }} {{ card.root }}</button>
+            <button type="button" class="card-button" @click="pending = null">{{ t('取消') }}</button>
           </div>
         </div>
-        <p v-if="applying" class="field-note" role="status">正在校验并写入模块，请保持存储卡连接。</p>
-        <p v-else-if="checking === 'local'" class="field-note" role="status">正在检查本地模块包…</p>
-        <p v-if="versionError" class="file-error" role="alert">{{ versionError }}</p>
+        <p v-if="applying" class="field-note" role="status">{{ t('正在校验并写入模块，请保持存储卡连接。') }}</p>
+        <p v-else-if="checking === 'local'" class="field-note" role="status">{{ t('正在检查本地模块包…') }}</p>
+        <p v-if="versionError" class="file-error" role="alert">{{ nativeMessage(versionError) }}</p>
         <p v-if="result" class="field-note" role="status">{{ result }}</p>
       </section>
 
       <section class="card-panel" aria-labelledby="card-host">
-        <h2 id="card-host">宿主固件 1.70-r5</h2>
-        <p class="field-note">{{ card.hostFile ? "卡根目录已有 Z7_2_0170.bin" : "卡根目录尚无 Z7_2_0170.bin" }}</p>
+        <h2 id="card-host">{{ t('宿主固件 1.70-r5') }}</h2>
+        <p class="field-note">{{ card.hostFile ? t('卡根目录已有 Z7_2_0170.bin') : t('卡根目录尚无 Z7_2_0170.bin') }}</p>
         <div class="card-actions">
-          <button type="button" class="card-button" :disabled="applying" @click="emit('host')">生成或导入宿主固件…</button>
+          <button type="button" class="card-button" :disabled="applying" @click="emit('host')">{{ t('生成或导入宿主固件…') }}</button>
         </div>
       </section>
 
       <section class="card-panel" aria-labelledby="card-files">
-        <h2 id="card-files">卡上文件</h2>
+        <h2 id="card-files">{{ t('卡上文件') }}</h2>
         <ul class="card-file-list">
           <li v-for="file in moduleFiles" :key="file">
-            <code>{{ file }}</code><span>{{ card.files.includes(file) ? '已安装' : '缺失' }}</span>
+            <code>{{ file }}</code><span>{{ card.files.includes(file) ? t('已安装') : t('缺失') }}</span>
           </li>
         </ul>
       </section>
@@ -252,8 +253,8 @@ function openRelease() {
     <CardAssets v-else :key="tab" :mode="tab" :card-id="card.id" :root="card.root" />
 
     <footer v-if="card.size" class="card-storage">
-      <div class="card-storage-label"><span>存储空间</span><span>{{ formatBytes(card.free) }} 可用 / {{ formatBytes(card.size) }}</span></div>
-      <div class="card-meter" role="meter" aria-label="已用存储空间" :aria-valuenow="Math.round(usedPercent)" aria-valuemin="0" aria-valuemax="100">
+      <div class="card-storage-label"><span>{{ t('存储空间') }}</span><span>{{ formatBytes(card.free) }} {{ t('可用 /') }} {{ formatBytes(card.size) }}</span></div>
+      <div class="card-meter" role="meter" :aria-label="t('已用存储空间')" :aria-valuenow="Math.round(usedPercent)" aria-valuemin="0" aria-valuemax="100">
         <span :style="{ width: usedPercent + '%' }"></span>
       </div>
     </footer>

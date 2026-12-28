@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nativeMessage, t } from "./i18n";
 import { ref } from "vue";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -42,9 +43,9 @@ async function choose(folder = false) {
   error.value = "";
   try {
     const selected = folder
-      ? await open({ title: "选择 NEF 文件夹", directory: true, defaultPath: props.sourceFolder })
+      ? await open({ title: t('选择 NEF 文件夹'), directory: true, defaultPath: props.sourceFolder })
       : await open({
-        title: "选择用于合成的 NEF 原片",
+        title: t('选择用于合成的 NEF 原片'),
         defaultPath: props.sourceFolder,
         multiple: true,
         filters: [{ name: "Nikon NEF", extensions: ["nef"] }],
@@ -72,7 +73,7 @@ async function run() {
     if (mode.value === "merge") {
       const filename = sources.value.length ? basename(sources.value[0]).replace(/\.nef$/i, ".dng") : "PixelShift.dng";
       output = await save({
-        title: "保存像素偏移 DNG",
+        title: t('保存像素偏移 DNG'),
         defaultPath: (props.sourceFolder ?? "") + filename,
         filters: [{ name: "Adobe DNG", extensions: ["dng"] }],
       });
@@ -92,18 +93,18 @@ async function run() {
     }
     busy.value = "run";
     log.value = [];
-    status.value = "正在运行…";
+    status.value = t('正在运行…');
     const logs = new Channel<string>();
     logs.onmessage = (line) => {
       log.value.push(line);
       if (log.value.length > 2000) log.value.shift();
     };
     const result = await invoke<PixelshiftResult>("run_pixelshift", { arguments: argumentsList, logs });
-    if (result.cancelled) status.value = "已取消任务。";
-    else if (result.exitCode === 0) status.value = output ? `已生成 ${output}` : "运行完成。";
+    if (result.cancelled) status.value = t('已取消任务。');
+    else if (result.exitCode === 0) status.value = output ? t('已生成 {0}', [output]) : t('运行完成。');
     else {
       status.value = "";
-      error.value = result.exitCode === null ? "任务提前结束，请查看日志。" : `退出代码 ${result.exitCode}，请查看日志。`;
+      error.value = result.exitCode === null ? t('任务提前结束，请查看日志。') : t('退出代码 {0}，请查看日志。', [result.exitCode]);
     }
   } catch (failure) {
     status.value = "";
@@ -129,35 +130,35 @@ async function cancel() {
   <main class="main-content">
     <div class="tool-heading zrv">
       <span class="tool-icon"><ScanLine :size="25" :stroke-width="1.7" /></span>
-      <div><h1>高级像素偏移</h1><p>从 NEF 合成 DNG，运行算法评估、基准或镜头校准。</p></div>
+      <div><h1>{{ t('高级像素偏移') }}</h1><p>{{ t('从 NEF 合成 DNG，运行算法评估、基准或镜头校准。') }}</p></div>
     </div>
     <div class="tool-form">
       <section class="form-section">
-        <h2>任务</h2>
+        <h2>{{ t('任务') }}</h2>
         <div class="form-fields">
-          <label>操作方式
+          <label>{{ t('操作方式') }}
             <select v-model="mode" :disabled="busy !== null">
-              <option value="merge">合成 DNG</option>
-              <option value="advanced">命令参数</option>
+              <option value="merge">{{ t('合成 DNG') }}</option>
+              <option value="advanced">{{ t('命令参数') }}</option>
             </select>
           </label>
-          <label v-if="mode === 'advanced'">命令
+          <label v-if="mode === 'advanced'">{{ t('命令') }}
             <select v-model="command" :disabled="busy !== null">
-              <option v-for="[value, label] in commands" :key="value" :value="value">{{ label }} · {{ value }}</option>
+              <option v-for="[value, label] in commands" :key="value" :value="value">{{ t(label) }} · {{ value }}</option>
             </select>
           </label>
         </div>
         <label v-if="mode === 'advanced' && !['help', 'version', 'licenses'].includes(command)" class="tool-arguments">
-          参数（每行一个，带空格的路径直接填写）
+          {{ t('参数（每行一个，带空格的路径直接填写）') }}
           <textarea v-model="argumentsText" rows="6" spellcheck="false" :disabled="busy !== null" />
         </label>
       </section>
       <template v-if="mode === 'merge'">
         <section class="form-section">
-          <h2>NEF 原片</h2>
+          <h2>{{ t('NEF 原片') }}</h2>
           <div class="tool-actions">
-            <button type="button" class="card-button" :disabled="!desktop || busy !== null" @click="choose()"><FolderOpen :size="16" /> 选择 NEF…</button>
-            <button type="button" class="card-button" :disabled="!desktop || busy !== null" @click="choose(true)">选择文件夹…</button>
+            <button type="button" class="card-button" :disabled="!desktop || busy !== null" @click="choose()"><FolderOpen :size="16" /> {{ t('选择 NEF…') }}</button>
+            <button type="button" class="card-button" :disabled="!desktop || busy !== null" @click="choose(true)">{{ t('选择文件夹…') }}</button>
           </div>
           <p v-if="directory" class="field-note">{{ directory }}</p>
           <ul v-else-if="sources.length" class="tool-file-list">
@@ -165,44 +166,44 @@ async function cancel() {
           </ul>
         </section>
         <section class="form-section">
-          <h2>合成选项</h2>
+          <h2>{{ t('合成选项') }}</h2>
           <div class="form-fields">
-            <label>算法
+            <label>{{ t('算法') }}
               <select v-model="algorithm" :disabled="busy !== null">
                 <option v-for="name in ['adaptive', 'fast', 'handheld', 'legacy', 'reference']" :key="name">{{ name }}</option>
               </select>
             </label>
-            <label>输出倍率
+            <label>{{ t('输出倍率') }}
               <select v-model="scale" :disabled="busy !== null || algorithm === 'legacy'">
-                <option value="">自动</option>
+                <option value="">{{ t('自动') }}</option>
                 <option value="1">1×</option>
                 <option value="2">2×</option>
               </select>
             </label>
-            <label>运动补偿
+            <label>{{ t('运动补偿') }}
               <select v-model="motion" :disabled="busy !== null">
-                <option value="">按算法默认</option>
-                <option value="auto">自动</option>
-                <option value="on">开启</option>
-                <option value="off">关闭</option>
+                <option value="">{{ t('按算法默认') }}</option>
+                <option value="auto">{{ t('自动') }}</option>
+                <option value="on">{{ t('开启') }}</option>
+                <option value="off">{{ t('关闭') }}</option>
               </select>
             </label>
           </div>
-          <label class="tool-check"><input v-model="localMotion" type="checkbox" :disabled="busy !== null || !['adaptive', 'handheld'].includes(algorithm)" /> 搜索局部运动</label>
+          <label class="tool-check"><input v-model="localMotion" type="checkbox" :disabled="busy !== null || !['adaptive', 'handheld'].includes(algorithm)" /> {{ t('搜索局部运动') }}</label>
         </section>
       </template>
       <section v-if="log.length" class="form-section">
-        <h2>运行日志</h2>
+        <h2>{{ t('运行日志') }}</h2>
         <pre class="tool-log">{{ log.join("\n") }}</pre>
       </section>
       <div class="form-footer">
         <div class="tool-feedback">
-          <p v-if="error" class="tool-error" role="alert">{{ error }}</p>
-          <p v-else-if="status" role="status">{{ cancelling ? "正在取消…" : status }}</p>
+          <p v-if="error" class="tool-error" role="alert">{{ nativeMessage(error) }}</p>
+          <p v-else-if="status" role="status">{{ cancelling ? t('正在取消…') : status }}</p>
         </div>
-        <button v-if="busy === 'run'" type="button" class="primary-button" :disabled="cancelling" @click="cancel">取消任务</button>
+        <button v-if="busy === 'run'" type="button" class="primary-button" :disabled="cancelling" @click="cancel">{{ t('取消任务') }}</button>
         <button v-else type="button" class="primary-button" :disabled="!desktop || busy !== null || (mode === 'merge' && !sources.length && !directory)" @click="run">
-          {{ mode === 'merge' ? '合成 DNG…' : '运行命令' }}
+          {{ mode === 'merge' ? t('合成 DNG…') : t('运行命令') }}
         </button>
       </div>
     </div>

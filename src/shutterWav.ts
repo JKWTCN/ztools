@@ -1,3 +1,4 @@
+import { t } from './i18n';
 const sampleRate = 48_000;
 const wavHeaderBytes = 44;
 
@@ -43,9 +44,9 @@ export async function convertShutterWav(file: File, channels: 1 | 2): Promise<Ar
   // selected channel layout. Web Audio applies its standard speaker downmix.
   const decoder = new OfflineAudioContext(1, 1, sampleRate);
   const decoded = await decoder.decodeAudioData(await file.arrayBuffer()).catch(() => {
-    throw new Error("无法解码此音频，请选择受支持的音频文件。");
+    throw new Error(t('无法解码此音频，请选择受支持的音频文件。'));
   });
-  if (!decoded.length) throw new Error("源音频没有可用的采样。");
+  if (!decoded.length) throw new Error(t('源音频没有可用的采样。'));
 
   const context = new OfflineAudioContext(channels, Math.min(decoded.length, sampleRate), sampleRate);
   const source = context.createBufferSource();
