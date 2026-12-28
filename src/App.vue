@@ -386,7 +386,7 @@ function openDocumentation(event: MouseEvent, path = "") {
             @click="selectCard(card.id)"
           >
             <HardDrive :size="17" :stroke-width="1.8" />
-            <span>{{ card.label || '存储卡' }} <small>{{ card.root.slice(0, 2) }}</small></span>
+            <span>{{ card.label || '存储卡' }} <small v-if="card.root[1] === ':'">{{ card.root.slice(0, 2) }}</small></span>
           </button>
         </div>
         <div class="nav-group">

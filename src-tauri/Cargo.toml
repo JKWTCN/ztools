@@ -33,6 +33,7 @@ zip = { version = "9.4", default-features = false, features = ["deflate-flate2-z
 z7ii-host-builder = { path = "vendor/host-builder" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]

@@ -30,7 +30,45 @@ impl Card {
     pub fn path(&self) -> &Path {
         Path::new(&self.root)
     }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    fn read_volume(
+        id: String,
+        root: String,
+        label: String,
+        file_system: String,
+        size: u64,
+        free: u64,
+    ) -> Self {
+        let path = Path::new(&root);
+        let present = |name: &str| {
+            safe_metadata(&path.join(name))
+                .is_ok_and(|metadata| metadata.is_some_and(|file| file.is_file()))
+        };
+        let files = MODULE_FILES
+            .into_iter()
+            .filter(|name| present(name))
+            .map(str::to_owned)
+            .collect();
+        let host_file = present(HOST_FILE);
+        Self {
+            id,
+            root,
+            label,
+            file_system,
+            size,
+            free,
+            files,
+            host_file,
+        }
+    }
 }
+
+#[cfg(target_os = "macos")]
+#[path = "module_card_macos.rs"]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::mounted_cards;
 
 #[cfg(windows)]
 pub fn mounted_cards() -> Vec<Card> {
@@ -87,33 +125,21 @@ pub fn mounted_cards() -> Vec<Card> {
                 return None;
             }
 
-            let files = MODULE_FILES
-                .iter()
-                .filter(|name| {
-                    safe_metadata(&Path::new(&root).join(name))
-                        .is_ok_and(|metadata| metadata.is_some_and(|file| file.is_file()))
-                })
-                .map(|name| (*name).to_owned())
-                .collect();
             let (mut size, mut free) = (0, 0);
             unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut size, null_mut()) };
-            let host_file = safe_metadata(&Path::new(&root).join(HOST_FILE))
-                .is_ok_and(|metadata| metadata.is_some_and(|file| file.is_file()));
-            Some(Card {
-                id: format!("{}:{serial:08X}", char::from(letter)),
+            Some(Card::read_volume(
+                format!("{}:{serial:08X}", char::from(letter)),
                 root,
-                label: wide_text(&label),
+                wide_text(&label),
                 file_system,
                 size,
                 free,
-                files,
-                host_file,
-            })
+            ))
         })
         .collect()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn mounted_cards() -> Vec<Card> {
     Vec::new()
 }

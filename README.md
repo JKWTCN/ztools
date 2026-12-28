@@ -9,3 +9,16 @@ This template should help get you started developing with Vue 3 and TypeScript i
 ## Advanced pixel shift build requirements
 
 For Windows builds, add MinGW-w64 `gcc` and `windres` with winpthreads to `PATH` alongside the Tauri prerequisites. Other platforms use the system C compiler. Cargo builds and embeds the pixel-shift helper from the vendored source.
+
+## Build on macOS
+
+Install the Xcode Command Line Tools, stable Rust, Node.js, and pnpm. From the repository root, run:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm tauri build
+```
+
+To build one app for Apple Silicon and Intel, install both Rust targets and pass `--target universal-apple-darwin` to the build command.
+
+Connect a writable, camera-formatted FAT32 or exFAT card and allow access to removable volumes when macOS prompts. Card management uses the mounted card whether or not modules are already installed.

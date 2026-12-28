@@ -27,7 +27,8 @@ fn sources(directory: &Path) -> Vec<PathBuf> {
 
 pub fn build() {
     println!("cargo:rerun-if-changed=vendor/pixelshift");
-    let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|target| target == "windows");
+    let target_os = env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
+    let windows = target_os == "windows";
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
     let source = Path::new("vendor/pixelshift");
     let executable = out_dir.join(if windows {
@@ -37,6 +38,15 @@ pub fn build() {
     });
     let compiler = if windows { "gcc" } else { "cc" };
     let mut command = Command::new(compiler);
+    if target_os == "macos" {
+        let arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+            Ok("aarch64") => "arm64",
+            Ok("x86_64") => "x86_64",
+            _ => panic!("Unsupported macOS target architecture"),
+        };
+        println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+        command.args(["-arch", arch]);
+    }
     command
         .args([
             "-std=gnu11",
