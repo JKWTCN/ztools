@@ -155,6 +155,7 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 .sidebar-collapsed .nav-item { justify-content: center; width: 39px; padding: 0; }
 
 .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tool-card-context { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 20px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
 
 .main-content { width: 100%; min-height: 0; overflow: auto; padding: 28px 30px 30px; }
 .main-content > * { max-width: 1150px; margin-inline: auto; }
@@ -381,8 +382,19 @@ audio { display: block; width: min(100%, 360px); height: 42px; margin-top: 12px;
 .output-details dd { margin: 0; overflow-wrap: anywhere; }
 .form-fields { display: flex; align-items: start; flex-wrap: wrap; gap: 12px; }
 .form-fields label { display: grid; gap: 6px; max-width: 100%; color: #48445d; font-size: 13px; }
-select { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid #ddd9ea; border-radius: 6px; background: var(--surface); color: inherit; }
+select, .form-fields input[type="number"], .tool-arguments textarea { width: 100%; min-width: 125px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; }
 .field-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.tool-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.field-note + .tool-actions, .tool-feedback p + button { margin-top: 8px; }
+.tool-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.form-fields + .tool-check { margin-top: 12px; }
+.tool-arguments { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; }
+.tool-arguments textarea { resize: vertical; font-family: monospace; }
+.tool-file-list { display: grid; gap: 5px; max-height: 200px; margin: 10px 0 0; padding: 0; overflow: auto; list-style: none; }
+.tool-file-list li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--subtle-border); border-radius: 6px; font-size: 13px; }
+.tool-file-list li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-results li { align-items: start; flex-direction: column; overflow-wrap: anywhere; }
+.tool-log { max-height: 250px; overflow: auto; margin: 0; padding: 8px; border: 1px solid var(--subtle-border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .form-footer {
   display: flex;

@@ -1,5 +1,7 @@
 mod card_media;
 mod card_presets;
+#[path = "photo_engine/cube_fit.rs"]
+mod cube_fit;
 // Keep the upstream modules intact. Desktop frontends use different parts of their public API.
 #[allow(dead_code)]
 #[path = "zrv_engine/dng.rs"]
@@ -8,6 +10,10 @@ mod module_card;
 mod module_release;
 #[path = "zrv_engine/mov.rs"]
 mod mov;
+#[path = "photo_engine/nefx_repair.rs"]
+mod nefx_repair;
+mod photo_tools;
+mod pixelshift;
 mod workbench;
 #[allow(dead_code)]
 #[path = "zrv_engine/zrv.rs"]
@@ -15,7 +21,7 @@ mod zrv;
 
 use card_media::{
     LutEntry, ShutterSlot, change_shutter, import_lut, list_luts, list_shutter_slots, remove_lut,
-    shutter_audio,
+    shutter_audio, write_lut_pair,
 };
 use card_presets::{
     Np3Assets, ReferenceSlot, change_calibration, change_reference, import_np3, list_np3,
@@ -177,6 +183,7 @@ async fn read_card_luts(card_id: String) -> Result<Vec<LutEntry>, String> {
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum LutChange {
     Import { preview: PathBuf, table: PathBuf },
+    ImportCube { source: PathBuf, name: String },
     Remove { name: String },
 }
 
@@ -194,6 +201,10 @@ async fn change_card_lut(
         let card = current_card(&card_id)?;
         match change {
             LutChange::Import { preview, table } => import_lut(&card, &backup, &preview, &table),
+            LutChange::ImportCube { source, name } => {
+                let (preview, table) = photo_tools::cube_pair(&source)?;
+                write_lut_pair(&card, &backup, &name, &preview, &table)
+            }
             LutChange::Remove { name } => remove_lut(&card, &backup, &name),
         }
     })
@@ -280,6 +291,7 @@ async fn update_card_modules(
 pub fn run() {
     tauri::Builder::default()
         .manage(workbench::ZrvExportState::default())
+        .manage(pixelshift::PixelshiftState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -299,8 +311,15 @@ pub fn run() {
             workbench::build_host_firmware,
             workbench::save_shutter_wav,
             workbench::inspect_zrv,
+            workbench::inspect_zrv_movie,
             workbench::export_zrv,
+            workbench::export_zrv_report,
             workbench::cancel_zrv_export,
+            photo_tools::convert_photo_lut,
+            photo_tools::run_parsek,
+            photo_tools::repair_nefx,
+            pixelshift::run_pixelshift,
+            pixelshift::cancel_pixelshift,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

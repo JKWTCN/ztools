@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { AudioLines, Download, ExternalLink, HardDrive, Image, Palette, RefreshCw, Package, SwatchBook } from "@lucide/vue";
+import { AudioLines, Download, ExternalLink, HardDrive, Image, LayoutGrid, Palette, RefreshCw, Package, SwatchBook } from "@lucide/vue";
 import CardAssets, { type AssetMode } from "./CardAssets.vue";
 
 export interface ModuleCard {
@@ -21,7 +21,7 @@ interface UpdateCheck {
   comparison: "older" | "same" | "newer" | "unknown";
 }
 
-const props = defineProps<{ card: ModuleCard }>();
+const props = defineProps<{ card: ModuleCard; showTools?: boolean }>();
 const emit = defineEmits<{ refresh: [] }>();
 const moduleFiles = ["Z72APP.BIN", "Z72MAIN.BIN", "Z72SLV.BIN", "Z72SMAIN.BIN"];
 const assetTabs = [
@@ -30,7 +30,7 @@ const assetTabs = [
   { id: "shutter", label: "快门声", icon: AudioLines },
   { id: "lut", label: "照片 3D LUT", icon: Palette },
 ] as const;
-const tab = ref<"version" | AssetMode>("version");
+const tab = ref<"version" | "tools" | AssetMode>(props.showTools ? "tools" : "version");
 const installed = ref<string | null>(null);
 const checking = ref(false);
 const applying = ref(false);
@@ -144,6 +144,9 @@ function openRelease() {
       >
         <component :is="asset.icon" :size="16" /> {{ asset.label }}
       </button>
+      <button type="button" :aria-current="tab === 'tools' ? 'page' : undefined" :disabled="applying" @click="tab = 'tools'">
+        <LayoutGrid :size="16" /> 工具
+      </button>
     </nav>
 
     <template v-if="tab === 'version'">
@@ -188,6 +191,7 @@ function openRelease() {
       </section>
     </template>
 
+    <slot v-else-if="tab === 'tools'" name="tools" />
     <CardAssets v-else :key="tab" :mode="tab" :card-id="card.id" :root="card.root" />
 
     <footer v-if="card.size" class="card-storage">

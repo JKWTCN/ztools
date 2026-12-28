@@ -6,7 +6,6 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ArrowDownToLine,
-  ArrowRight,
   AudioLines,
   BookOpen,
   Camera,
@@ -16,13 +15,21 @@ import {
   FolderOpen,
   HardDrive,
   LayoutGrid,
+  Layers,
   Menu,
   Moon,
+  Palette,
+  ScanLine,
   Settings,
   Sun,
+  Wrench,
 } from "@lucide/vue";
 import FilePicker from "./FilePicker.vue";
 import CardWorkspace, { type ModuleCard } from "./CardWorkspace.vue";
+import NefTool from "./NefTool.vue";
+import PhotoLutTool from "./PhotoLutTool.vue";
+import PixelShiftTool from "./PixelShiftTool.vue";
+import ToolGrid from "./ToolGrid.vue";
 import ZrvTool from "./ZrvTool.vue";
 import { convertShutterWav } from "./shutterWav";
 import brandIcon from "../src-tauri/icons/128x128.png";
@@ -49,10 +56,42 @@ const tools = [
   {
     id: "zrv",
     title: "ZRV 解析",
-    description: "查看 RAW 视频信息并导出 CinemaDNG。",
+    description: "查看 RAW 视频信息，导出 CinemaDNG 和帧报告。",
     icon: Film,
     format: "ZRV",
     guide: "/blob/main/tools/zrv_cinemadng/README.md",
+  },
+  {
+    id: "lut",
+    title: "照片 3D LUT 转换",
+    description: "将 SDR .cube 转为 .LUT 和 .Y3D 文件对。",
+    icon: Palette,
+    format: "CUBE",
+    guide: "",
+  },
+  {
+    id: "parsek",
+    title: "Parsek NEFX 合成",
+    description: "计算 NEF 原片配准，合成尼康像素偏移 NEFX。",
+    icon: Layers,
+    format: "NEFX",
+    guide: "",
+  },
+  {
+    id: "nefxRepair",
+    title: "NEFX 兼容修复",
+    description: "检查 MakerNote，并为需要修复的 NEFX 另存副本。",
+    icon: Wrench,
+    format: "NEFX",
+    guide: "",
+  },
+  {
+    id: "pixelshift",
+    title: "高级像素偏移",
+    description: "合成 DNG，运行算法评估、基准与镜头校准。",
+    icon: ScanLine,
+    format: "DNG",
+    guide: "",
   },
 ] as const;
 
@@ -69,6 +108,8 @@ interface HostResult {
 const desktop = isTauri();
 const page = ref<Page>("overview");
 const currentTool = computed(() => tools.find((tool) => tool.id === page.value));
+const dedicatedTool = computed(() => page.value === "zrv" || page.value === "lut" ||
+  page.value === "parsek" || page.value === "nefxRepair" || page.value === "pixelshift");
 const sidebarPreference = localStorage.getItem("ztools.sidebar-collapsed");
 const sidebarCollapsed = ref(sidebarPreference === null ? !isTauri() && matchMedia("(max-width: 490px)").matches : sidebarPreference === "true");
 const sidebarAction = computed(() => sidebarCollapsed.value ? "展开侧栏" : "折叠侧栏");
@@ -90,12 +131,22 @@ const shutterError = ref("");
 const cards = ref<ModuleCard[]>([]);
 const cardId = ref("");
 const currentCard = computed(() => cards.value.find((card) => card.id === cardId.value));
+const cardToolId = ref("");
+const toolCard = computed(() => cards.value.find((card) => card.id === cardToolId.value));
+const cardToolsTab = ref(false);
 let scanTimer: number | undefined;
 let scanning = false;
 
-function selectCard(id: string) {
+function selectCard(id: string, toolsTab = false) {
   cardId.value = id;
+  cardToolId.value = "";
+  cardToolsTab.value = toolsTab;
   page.value = "card";
+}
+
+function openTool(tool: ToolId, card?: ModuleCard) {
+  cardToolId.value = card?.id ?? "";
+  page.value = tool;
 }
 
 async function refreshCards() {
@@ -186,7 +237,7 @@ async function chooseFirmwarePath(which: "source" | "folder") {
   hostError.value = "";
   try {
     const path = which === "source"
-      ? await open({ title: "选择原厂 Nikon Z 7 II C 1.70 固件", filters: [{ name: "固件 BIN", extensions: ["bin"] }] })
+      ? await open({ title: "选择原厂 Nikon Z 7 II C 1.70 固件", defaultPath: toolCard.value?.root, filters: [{ name: "固件 BIN", extensions: ["bin"] }] })
       : await open({ title: "选择宿主固件输出文件夹", directory: true });
     if (!path) return;
     if (which === "source") firmwareFile.value = path;
@@ -301,7 +352,7 @@ function openDocumentation(event: MouseEvent, path = "") {
             :aria-label="tool.title"
             :title="sidebarCollapsed ? tool.title : undefined"
             :aria-current="page === tool.id ? 'page' : undefined"
-            @click="page = tool.id"
+            @click="openTool(tool.id)"
           >
             <component :is="tool.icon" :size="18" :stroke-width="1.8" />
             <span>{{ tool.title }}</span>
@@ -324,10 +375,17 @@ function openDocumentation(event: MouseEvent, path = "") {
     </aside>
 
     <div class="workspace">
+      <div v-if="toolCard && currentTool" class="tool-card-context">
+        <button type="button" class="card-button" @click="selectCard(toolCard.id, true)">返回存储卡工具</button>
+        <span>{{ toolCard.label || "模块存储卡" }} · {{ toolCard.root }}</span>
+      </div>
       <KeepAlive>
-        <ZrvTool v-if="page === 'zrv'" />
+        <ZrvTool v-if="page === 'zrv'" :source-folder="toolCard?.root" />
+        <PhotoLutTool v-else-if="page === 'lut'" :source-folder="toolCard?.root" />
+        <NefTool v-else-if="page === 'parsek' || page === 'nefxRepair'" :key="page" :mode="page" :source-folder="toolCard?.root" />
+        <PixelShiftTool v-else-if="page === 'pixelshift'" :source-folder="toolCard?.root" />
       </KeepAlive>
-      <main v-if="page !== 'zrv'" class="main-content" :key="page">
+      <main v-if="!dedicatedTool" class="main-content" :key="page">
         <template v-if="page === 'overview'">
           <section class="hero" aria-labelledby="hero-title">
             <div class="hero-content">
@@ -340,17 +398,7 @@ function openDocumentation(event: MouseEvent, path = "") {
 
           <section class="tool-section" aria-labelledby="tools-title">
             <h2 id="tools-title">工具</h2>
-            <div class="tool-grid">
-              <button v-for="tool in tools" :key="tool.id" type="button" class="tool-card" :class="tool.id" @click="page = tool.id">
-                <span class="card-top">
-                  <span class="tool-icon"><component :is="tool.icon" :size="23" :stroke-width="1.7" /></span>
-                  <span class="format">{{ tool.format }}</span>
-                </span>
-                <span class="card-title">{{ tool.title }}</span>
-                <span class="card-description">{{ tool.description }}</span>
-                <span class="card-action">打开工具 <ArrowRight :size="15" :stroke-width="1.9" /></span>
-              </button>
-            </div>
+            <ToolGrid :tools="tools" @select="openTool" />
           </section>
 
           <a class="documentation" :href="guideUrl + '/blob/main/docs/quick-start.md'" target="_blank" rel="noopener noreferrer" @click="openDocumentation($event, '/blob/main/docs/quick-start.md')">
@@ -360,7 +408,11 @@ function openDocumentation(event: MouseEvent, path = "") {
           </a>
         </template>
 
-        <CardWorkspace v-else-if="page === 'card' && currentCard" :key="currentCard.id" :card="currentCard" @refresh="refreshCards" />
+        <CardWorkspace v-else-if="page === 'card' && currentCard" :key="currentCard.id" :card="currentCard" :show-tools="cardToolsTab" @refresh="refreshCards">
+          <template #tools>
+            <ToolGrid :tools="tools" @select="openTool($event, currentCard)" />
+          </template>
+        </CardWorkspace>
 
         <section v-else-if="page === 'card'" class="card-device">
           <span class="profile-icon"><HardDrive :size="23" :stroke-width="1.7" /></span>

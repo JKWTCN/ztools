@@ -338,6 +338,14 @@ pub fn list_luts(card: &Card) -> Result<Vec<LutEntry>, String> {
         .collect())
 }
 
+pub fn lut_name_valid(name: &str) -> bool {
+    safe_media_name(name)
+        && name.len() <= 19
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b" -_".contains(&byte))
+}
+
 pub fn import_lut(
     card: &Card,
     backup_parent: &Path,
@@ -347,13 +355,7 @@ pub fn import_lut(
     let Some(name) = preview
         .file_stem()
         .and_then(|name| name.to_str())
-        .filter(|name| {
-            safe_media_name(name)
-                && name.len() <= 19
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b" -_".contains(&byte))
-        })
+        .filter(|name| lut_name_valid(name))
     else {
         return Err("LUT 文件名请使用 1–19 个英文字母、数字、空格、短横线或下划线。".into());
     };
@@ -374,7 +376,20 @@ pub fn import_lut(
     }
     let preview = read_media(preview, LUT_BYTES as u64)?;
     let table = read_media(table, TABLE_LIMIT)?;
-    check_pair(&preview, &table)?;
+    write_lut_pair(card, backup_parent, name, &preview, &table)
+}
+
+pub fn write_lut_pair(
+    card: &Card,
+    backup_parent: &Path,
+    name: &str,
+    preview: &[u8],
+    table: &[u8],
+) -> Result<Option<PathBuf>, String> {
+    if !lut_name_valid(name) {
+        return Err("LUT 文件名请使用 1–19 个英文字母、数字、空格、短横线或下划线。".into());
+    }
+    check_pair(preview, table)?;
 
     let directory = media_dir(card, "LUT")?;
     current_card(&card.id)?;
@@ -384,7 +399,7 @@ pub fn import_lut(
     change_card_files(
         &directory,
         backup_parent,
-        &[(&table_name, Some(&table)), (&preview_name, Some(&preview))],
+        &[(&table_name, Some(table)), (&preview_name, Some(preview))],
         TABLE_LIMIT,
         || current_card(&card.id).map(|_| ()),
     )

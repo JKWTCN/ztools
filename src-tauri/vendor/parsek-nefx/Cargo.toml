@@ -1,0 +1,12 @@
+[package]
+name = "parsek-nefx"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.89"
+
+[dependencies]
+anyhow = "1"
+rawler = "0.8"
+rayon = "1"
+tempfile = "3"

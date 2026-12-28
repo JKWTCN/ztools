@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw, Upload } from "@lucide/vue";
+import { lutName } from "./photoFiles";
 
 export type AssetMode = "reference" | "np3" | "shutter" | "lut";
 
@@ -32,6 +33,7 @@ type Change =
   | { kind: "import"; slot: number; source: string }
   | { kind: "remove"; slot: number }
   | { kind: "import"; preview: string; table: string }
+  | { kind: "importCube"; source: string; name: string }
   | { kind: "remove"; name: string }
   | { kind: "import"; sources: string[] }
   | { kind: "remove"; filename: string }
@@ -91,6 +93,7 @@ function slotName(slot: number) {
 
 function changeLabel(change: Change) {
   if ("slot" in change) return slotName(change.slot);
+  if (change.kind === "importCube") return change.name;
   if (change.kind === "importCalibration" || change.kind === "removeCalibration") return "Z72NPCAL.BIN";
   if (change.kind === "remove") return "filename" in change ? change.filename : change.name;
   if ("sources" in change) return change.sources.length === 1 ? filename(change.sources[0]) : `${change.sources.length} 个 NP3 文件`;
@@ -98,7 +101,7 @@ function changeLabel(change: Change) {
 }
 
 function writesFiles(change: Change) {
-  return change.kind === "import" || change.kind === "importCalibration";
+  return change.kind === "import" || change.kind === "importCalibration" || change.kind === "importCube";
 }
 
 const confirmation = computed(() => {
@@ -182,6 +185,13 @@ async function chooseLut() {
   });
 }
 
+async function chooseCube() {
+  await run(async () => {
+    const source = await open({ title: "选择要转换的 SDR 3D Cube", filters: [{ name: "3D Cube", extensions: ["cube"] }] });
+    if (source) pending.value = { kind: "importCube", source, name: lutName(source) };
+  });
+}
+
 async function previewAudio(slot: number) {
   await run(async () => {
     audition.value = null;
@@ -223,9 +233,12 @@ function openConverterGuide() {
     <div class="card-section-heading">
       <h2>{{ panel.title }}</h2>
       <div class="asset-actions">
-        <button v-if="mode === 'lut'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseLut">
-          <Upload :size="15" /> 导入文件对
-        </button>
+        <template v-if="mode === 'lut'">
+          <button type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseCube">
+            <Upload :size="15" /> 转换 .cube 并写卡
+          </button>
+          <button type="button" class="card-button" :disabled="busy || pending !== null" @click="chooseLut">导入文件对</button>
+        </template>
         <button v-else-if="mode === 'np3'" type="button" class="card-button card-button-accent" :disabled="busy || pending !== null" @click="chooseNp3">
           <Upload :size="15" /> 导入 NP3
         </button>
@@ -288,9 +301,12 @@ function openConverterGuide() {
       {{ guide[0] }} <ExternalLink :size="13" />
     </button>
     <div v-if="pending" class="card-confirmation">
+      <label v-if="pending.kind === 'importCube'" class="asset-name">
+        LUT 文件名 <input v-model.trim="pending.name" type="text" maxlength="19" />
+      </label>
       <p>{{ confirmation }}</p>
       <div class="card-actions">
-        <button type="button" class="card-button card-button-accent" :disabled="busy" @click="applyChange">确认{{ writesFiles(pending) ? '写入' : '移出' }}</button>
+        <button type="button" class="card-button card-button-accent" :disabled="busy || (pending.kind === 'importCube' && !pending.name)" @click="applyChange">确认{{ writesFiles(pending) ? '写入' : '移出' }}</button>
         <button type="button" class="card-button" @click="pending = null">取消</button>
       </div>
     </div>
@@ -309,4 +325,5 @@ function openConverterGuide() {
 .asset-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .asset-preview audio { margin-top: 0; height: 34px; }
 .converter-link { margin-top: 8px; padding-left: 0; }
+.asset-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; font-size: 13px; }
 </style>

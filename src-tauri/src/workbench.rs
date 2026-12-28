@@ -4,7 +4,7 @@ use crate::{
     module_card::{safe_metadata, stage_file},
     zrv::ClipSequence,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -161,6 +161,64 @@ fn read_zrv_info(source: &Path) -> Result<ZrvInfo, String> {
     })
 }
 
+fn validate_movie(source: &Path, movie: &Path) -> Result<(), String> {
+    if !source
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zrv"))
+    {
+        return Err("同步视频时，请选择 .ZRV 首段。".into());
+    }
+    if !movie
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mov") || ext.eq_ignore_ascii_case("mp4"))
+    {
+        return Err("请选择对应的 MOV 或 MP4 文件。".into());
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct SyncVideo {
+    path: PathBuf,
+    frames: u32,
+    timeout: u32,
+    sync: u32,
+    unknown: u32,
+}
+
+#[tauri::command]
+pub async fn inspect_zrv_movie(
+    source: PathBuf,
+    movie: Option<PathBuf>,
+) -> Result<Option<SyncVideo>, String> {
+    validate_source(&source)?;
+    let movie = movie.or_else(|| {
+        ["MOV", "MP4", "mov", "mp4"]
+            .into_iter()
+            .map(|extension| source.with_extension(extension))
+            .find(|path| path.is_file())
+    });
+    let Some(movie) = movie else {
+        return Ok(None);
+    };
+    validate_movie(&source, &movie)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let clip = ClipSequence::open(&source).map_err(|error| error.to_string())?;
+        let (positions, frames) = dng::movie_timeline(&clip, &source, &movie)
+            .map_err(|error| format!("同步检查失败：{error}"))?;
+        let counts = clip.movie_frame_counts(&positions, frames);
+        Ok(Some(SyncVideo {
+            path: movie,
+            frames,
+            timeout: counts.timeout,
+            sync: counts.sync,
+            unknown: counts.unknown,
+        }))
+    })
+    .await
+    .map_err(|error| format!("同步检查中断：{error}"))?
+}
+
 #[derive(Default)]
 pub struct ZrvExportState(Mutex<Option<Arc<AtomicBool>>>);
 
@@ -170,28 +228,26 @@ pub struct ExportProgress {
     total: u32,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MissingFrame {
+    Previous,
+    Black,
+}
+
 #[tauri::command]
 pub async fn export_zrv(
     state: State<'_, ZrvExportState>,
     source: PathBuf,
     folder: PathBuf,
     movie: Option<PathBuf>,
+    black_level: Option<u16>,
+    missing_frame: Option<MissingFrame>,
     progress: Channel<ExportProgress>,
 ) -> Result<Option<PathBuf>, String> {
     validate_source(&source)?;
     if let Some(movie) = &movie {
-        if !source
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("zrv"))
-        {
-            return Err("同步视频时，请选择 .ZRV 首段。".into());
-        }
-        if !movie
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("mov") || ext.eq_ignore_ascii_case("mp4"))
-        {
-            return Err("请选择对应的 MOV 或 MP4 文件。".into());
-        }
+        validate_movie(&source, movie)?;
     }
 
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -207,8 +263,11 @@ pub async fn export_zrv(
         let result = dng::export(
             &source,
             &folder,
-            None,
-            None,
+            black_level,
+            missing_frame.map(|mode| match mode {
+                MissingFrame::Previous => dng::MissingFrame::Previous,
+                MissingFrame::Black => dng::MissingFrame::Black,
+            }),
             movie.as_deref(),
             &cancelled,
             |done, total| {
@@ -232,6 +291,43 @@ pub async fn export_zrv(
 
     *state.0.lock().map_err(|_| "无法读取导出状态。")? = None;
     result.map_err(|error| format!("CinemaDNG 导出中断：{error}"))?
+}
+
+#[derive(Serialize)]
+pub struct FrameReport {
+    path: PathBuf,
+    summary: String,
+}
+
+#[tauri::command]
+pub async fn export_zrv_report(
+    source: PathBuf,
+    folder: PathBuf,
+    movie: Option<PathBuf>,
+    details: bool,
+) -> Result<Option<FrameReport>, String> {
+    validate_source(&source)?;
+    let movie = if details { None } else { movie };
+    if let Some(movie) = &movie {
+        validate_movie(&source, movie)?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = dng::write_frame_report(&source, &folder, movie.as_deref(), details)
+            .map_err(|error| format!("帧报告导出失败：{error}"))?;
+        Ok(result.map(|(path, report)| FrameReport {
+            path,
+            summary: match report {
+                dng::Report::Details(count) => format!("已导出 {count} 帧的逐帧明细。"),
+                dng::Report::Dropped(count) => format!("已导出 {count} 个超时帧的报告。"),
+                dng::Report::Movie(counts) => format!(
+                    "已导出 3 个同步报告 CSV（超时 {}、同步 {}、待确认 {}）。",
+                    counts.timeout, counts.sync, counts.unknown
+                ),
+            },
+        }))
+    })
+    .await
+    .map_err(|error| format!("帧报告导出中断：{error}"))?
 }
 
 #[tauri::command]

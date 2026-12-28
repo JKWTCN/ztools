@@ -1,0 +1,168 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { FolderOpen, Layers, Wrench } from "@lucide/vue";
+import { basename } from "./photoFiles";
+
+interface PhotoProgress {
+  percent: number | null;
+  message: string;
+}
+
+interface RepairResult {
+  source: string;
+  output: string | null;
+  error: string | null;
+}
+
+const props = defineProps<{ mode: "parsek" | "nefxRepair"; sourceFolder?: string }>();
+const parsek = computed(() => props.mode === "parsek");
+const desktop = isTauri();
+const files = ref<string[]>([]);
+const busy = ref(false);
+const correctCa = ref(true);
+const referenceMotion = ref(false);
+const progress = ref<PhotoProgress | null>(null);
+const log = ref<string[]>([]);
+const repairs = ref<RepairResult[]>([]);
+const result = ref("");
+const error = ref("");
+
+async function choose(folder = false) {
+  busy.value = true;
+  error.value = "";
+  try {
+    const selection = folder
+      ? await open({ title: "选择 NEFX 文件夹", directory: true, defaultPath: props.sourceFolder })
+      : await open({
+        title: parsek.value ? "选择 NEF 原片" : "选择 NEFX 文件",
+        defaultPath: props.sourceFolder,
+        multiple: true,
+        filters: [{ name: parsek.value ? "Nikon NEF" : "Nikon NEFX", extensions: [parsek.value ? "nef" : "nefx"] }],
+      });
+    if (!selection) return;
+    const selected = typeof selection === "string" ? [selection] : selection;
+    if (parsek.value) selected.sort((a, b) => basename(a).localeCompare(basename(b), undefined, { numeric: true }));
+    const merged = [...new Set([...files.value, ...selected])];
+    if (parsek.value && merged.length > 32) {
+      error.value = "一次最多可选择 32 张 NEF。";
+      return;
+    }
+    files.value = merged;
+  } catch (failure) {
+    error.value = String(failure);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function setReference(path: string) {
+  files.value = [path, ...files.value.filter((file) => file !== path)];
+}
+
+async function run(merge = false) {
+  busy.value = true;
+  error.value = "";
+  try {
+    const output = merge ? await save({
+      title: "保存像素偏移合成文件",
+      defaultPath: basename(files.value[0]).replace(/\.nef$/i, ".NEFX"),
+      filters: [{ name: "Nikon NEFX", extensions: ["nefx"] }],
+    }) : null;
+    if (merge && !output) return;
+
+    result.value = "";
+    repairs.value = [];
+    log.value = [];
+    progress.value = { percent: 0, message: "正在准备…" };
+    const channel = new Channel<PhotoProgress>();
+    channel.onmessage = (message) => {
+      if (message.percent === null) log.value.push(message.message);
+      else progress.value = message;
+    };
+    if (parsek.value) {
+      await invoke("run_parsek", {
+        files: files.value,
+        output,
+        options: { correctCa: correctCa.value, referenceMotion: referenceMotion.value },
+        progress: channel,
+      });
+      result.value = output ? `已生成 ${output}` : "配准完成。";
+    } else {
+      repairs.value = await invoke<RepairResult[]>("repair_nefx", { inputs: files.value, progress: channel });
+    }
+  } catch (failure) {
+    error.value = String(failure);
+  } finally {
+    busy.value = false;
+    progress.value = null;
+  }
+}
+</script>
+
+<template>
+  <main class="main-content">
+    <div class="tool-heading zrv">
+      <span class="tool-icon"><component :is="parsek ? Layers : Wrench" :size="25" :stroke-width="1.7" /></span>
+      <div>
+        <h1>{{ parsek ? "Parsek NEFX 合成" : "NEFX 兼容修复" }}</h1>
+        <p>{{ parsek ? "计算原片配准，合成尼康像素偏移 .NEFX。" : "检查尼康 MakerNote，为需要修复的文件另存兼容副本。" }}</p>
+      </div>
+    </div>
+    <div class="tool-form">
+      <section class="form-section">
+        <h2>源文件</h2>
+        <div class="tool-actions">
+          <button type="button" class="card-button" :disabled="!desktop || busy" @click="choose()">
+            <FolderOpen :size="16" /> {{ parsek ? "添加 NEF…" : "添加 NEFX…" }}
+          </button>
+          <button v-if="!parsek" type="button" class="card-button" :disabled="!desktop || busy" @click="choose(true)">添加文件夹…</button>
+          <button v-if="files.length" type="button" class="card-button" :disabled="busy" @click="files = []">清空</button>
+        </div>
+        <p v-if="parsek" class="field-note">{{ files.length }} 张 · 合成支持 4、8、16 或 32 张</p>
+        <ul v-if="files.length" class="tool-file-list">
+          <li v-for="(file, index) in files" :key="file">
+            <span :title="file">{{ basename(file) }} <small v-if="parsek && index === 0">· 参考帧</small></span>
+            <button v-if="parsek && index" type="button" class="card-button" :disabled="busy" @click="setReference(file)">设为参考帧</button>
+            <button type="button" class="card-button" :disabled="busy" :aria-label="`从列表移除 ${basename(file)}`" @click="files = files.filter((item) => item !== file)">移除</button>
+          </li>
+        </ul>
+      </section>
+      <section v-if="parsek" class="form-section">
+        <h2>合成选项</h2>
+        <div class="tool-actions">
+          <label class="tool-check"><input v-model="referenceMotion" type="checkbox" :disabled="busy" /> 运动区域使用参考帧</label>
+          <label class="tool-check"><input v-model="correctCa" type="checkbox" :disabled="busy" /> 校正横向色差</label>
+        </div>
+      </section>
+      <section v-if="log.length || repairs.length" class="form-section">
+        <h2>{{ parsek ? "处理日志" : "检查结果" }}</h2>
+        <pre v-if="log.length" class="tool-log">{{ log.join("\n") }}</pre>
+        <ul v-if="repairs.length" class="tool-file-list tool-results">
+          <li v-for="repair in repairs" :key="repair.source">
+            <strong :title="repair.source">{{ basename(repair.source) }}</strong>
+            <span>{{ repair.error || repair.output || "已兼容" }}</span>
+          </li>
+        </ul>
+      </section>
+      <div class="form-footer">
+        <div class="tool-feedback">
+          <p v-if="error" class="tool-error" role="alert">{{ error }}</p>
+          <template v-else-if="progress">
+            <p role="status">{{ progress.message }}</p>
+            <progress :value="progress.percent ?? undefined" max="100" aria-label="处理进度" />
+          </template>
+          <p v-else-if="result" role="status">{{ result }}</p>
+        </div>
+        <div class="tool-actions">
+          <template v-if="parsek">
+            <button type="button" class="card-button" :disabled="!desktop || busy || files.length < 2" @click="run()">计算配准</button>
+            <button type="button" class="primary-button" :disabled="!desktop || busy || ![4, 8, 16, 32].includes(files.length)" @click="run(true)">合成 NEFX…</button>
+          </template>
+          <button v-else type="button" class="primary-button" :disabled="!desktop || busy || !files.length" @click="run()">检查并修复</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</template>

@@ -31,6 +31,14 @@
     "resources": [
       "src/zrv_engine/LICENSE",
       "src/zrv_engine/NOTICE",
+      "src/photo_engine/LICENSE",
+      "src/photo_engine/NOTICE",
+      "vendor/parsek-nefx/LICENSE",
+      "vendor/parsek-nefx/NOTICE",
+      "vendor/pixelshift/LICENSE",
+      "vendor/pixelshift/NOTICE",
+      "vendor/pixelshift/UPSTREAM",
+      "vendor/pixelshift/licenses/",
       "vendor/host-builder/LICENSE",
       "vendor/host-builder/NOTICE"
     ],
