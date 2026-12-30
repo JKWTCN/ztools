@@ -8,6 +8,8 @@ ztools is a desktop companion for the Nikon Z 7II. It builds host firmware, inst
 
 ## Workbench
 
+Go to **Settings → App Updates** and select **Check for Updates** to check for a stable ztools release. If an update is available, select **View and Download Update** to open the GitHub release page and download the package for your system.
+
 | Tool | What it does |
 | --- | --- |
 | Host firmware builder | Builds the `1.70-r5.1` host and a JSON verification report from a user-supplied stock C 1.70 `Z7_2_0170.bin`. The default output is a new folder beside the stock firmware, and you can choose another folder. The host BIN can also be built and written directly to the card root. |

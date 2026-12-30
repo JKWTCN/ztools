@@ -9,12 +9,14 @@
 - 宿主固件生成器已更新到 `1.70-r5.1`。选择尼康 Z 7II 原厂 C 1.70 升级包 `Z7_2_0170.bin`，即可生成 R5.1 固件和 JSON 校验报告。输出目录、版本提示与写卡前的文件校验同步更新。
 - 首次安装请使用 R5.1，配合 Z7II Extensions v0.49.0 或更新的卡包。R5.1 支持直接按 MENU 唤醒并加载扩展，可提前读取入口文件，并在打开失败时分阶段重试。
 - 已安装 R5 的用户请在「设定菜单 → 自定义固件版本」查看实际加载卡。**CFexpress Type B／XQD（`BIN: CFB`）无需升级宿主，SD（`BIN: SD`）建议升级到 R5.1。** 两卡都可加载时，R5.1 优先 CFexpress／XQD，R5 优先 SD。更新时请将同一版本的四个 BIN 一起复制到加载卡。
+- 新增「设置 → 应用更新」，可手动检查 ztools 的最新正式版。发现新版后，可打开 GitHub 发布页查看更新说明并下载。
 
 ### English
 
 - The host builder now generates `1.70-r5.1` and a JSON verification report from Nikon’s original Z 7II C 1.70 update, `Z7_2_0170.bin`. The default output folder, version labels and file checks before writing to a card now identify R5.1.
 - For new installations, use R5.1 with Z7II Extensions v0.49.0 or later. R5.1 starts loading extensions when you wake the camera with MENU, reads the entry file early and adjusts retry intervals after failed opens.
 - On R5, check **Setup Menu → Custom firmware version** to identify the module card. **No host upgrade is needed for CFexpress Type B/XQD (`BIN: CFB`). We recommend R5.1 for SD (`BIN: SD`).** When both cards are ready, R5.1 prefers CFexpress/XQD and R5 prefers SD. Update all four BIN files together on the module card.
+- Added **Settings → App Updates** to check for the latest stable version of ztools. If an update is available, open the GitHub release page to read the release notes and download the new version.
 
 ## v0.2.0
 

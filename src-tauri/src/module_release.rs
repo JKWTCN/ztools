@@ -1,34 +1,19 @@
+use crate::github::{self, ReleaseAsset};
 use crate::module_card::{
     MODULE_FILES, MODULE_LIMIT, read_file, safe_metadata, version_from_module,
 };
 use reqwest::{Client, Response};
 use semver::Version;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     io::{Cursor, Read},
     path::Path,
-    time::Duration,
 };
 use zip::{ZipArchive, result::ZipError};
 
-const RELEASE_API: &str = "https://api.github.com/repos/JKWTCN/z7ii-extensions/releases/latest";
 const DOWNLOAD_ROOT: &str = "https://github.com/JKWTCN/z7ii-extensions/releases/download";
 const PACKAGE_LIMIT: usize = 64 * 1024 * 1024;
-
-#[derive(Deserialize)]
-struct ReleaseResponse {
-    tag_name: String,
-    assets: Vec<ReleaseAsset>,
-}
-
-#[derive(Deserialize)]
-struct ReleaseAsset {
-    name: String,
-    browser_download_url: String,
-    digest: Option<String>,
-    size: usize,
-}
 
 pub struct Release {
     pub version: Version,
@@ -44,32 +29,12 @@ pub struct ReleaseInfo {
 }
 
 pub fn client() -> Result<Client, String> {
-    Client::builder()
-        .user_agent(concat!("ztools/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(90))
-        .build()
-        .map_err(|error| format!("无法初始化 GitHub 连接：{error}"))
+    github::client(90)
 }
 
 pub async fn latest_release(client: &Client) -> Result<Release, String> {
-    let release = client
-        .get(RELEASE_API)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .and_then(Response::error_for_status)
-        .map_err(|error| format!("查询 GitHub 发布失败：{error}"))?;
-    let release: ReleaseResponse = release
-        .json()
-        .await
-        .map_err(|_| "无法读取 GitHub 发布信息。")?;
-    let version = release
-        .tag_name
-        .strip_prefix('v')
-        .and_then(|tag| Version::parse(tag).ok())
-        .filter(|version| version.pre.is_empty())
-        .ok_or("GitHub 发布版本格式无效。")?;
+    let release = github::latest(client, "z7ii-extensions").await?;
+    let version = release.version()?;
     let archive = format!("z7ii-extensions-{}-latest.zip", release.tag_name);
     let expected_url = format!("{DOWNLOAD_ROOT}/{}/{archive}", release.tag_name);
     let asset = release

@@ -6,6 +6,7 @@ mod cube_fit;
 #[allow(dead_code)]
 #[path = "zrv_engine/dng.rs"]
 mod dng;
+mod github;
 mod module_card;
 mod nlc;
 mod module_release;
@@ -253,6 +254,27 @@ async fn change_card_lut(
     .await
 }
 
+#[derive(Serialize)]
+struct AppUpdateCheck {
+    version: String,
+    comparison: &'static str,
+}
+
+#[tauri::command]
+async fn check_app_update(app: tauri::AppHandle) -> Result<AppUpdateCheck, String> {
+    let release = github::latest(&github::client(20)?, "ztools").await?;
+    let version = release.version()?;
+    let comparison = match app.package_info().version.cmp_precedence(&version) {
+        std::cmp::Ordering::Less => "older",
+        std::cmp::Ordering::Equal => "same",
+        std::cmp::Ordering::Greater => "newer",
+    };
+    Ok(AppUpdateCheck {
+        version: release.tag_name,
+        comparison,
+    })
+}
+
 #[tauri::command]
 async fn check_module_update(card_id: String) -> Result<ModuleUpdateCheck, String> {
     let client = module_release::client()?;
@@ -429,6 +451,7 @@ pub fn run() {
             write_shutter_to_card,
             read_card_luts,
             change_card_lut,
+            check_app_update,
             check_module_update,
             update_card_modules,
             inspect_local_modules,

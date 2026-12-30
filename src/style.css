@@ -318,7 +318,9 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 .appearance-options label:hover { background: var(--nav-hover); }
 .appearance-options label:has(input:checked) { border-color: var(--accent); background: var(--nav-active); color: var(--nav-active-text); }
 .appearance-options input { margin: 0; accent-color: var(--accent); }
-.language-settings { margin-top: 14px; }
+.tool-form + .tool-form { margin-top: 14px; }
+.app-current-version { margin-right: 6px; font-size: 13px; }
+.app-update .file-error { overflow-wrap: anywhere; }
 
 .tool-form {
   overflow: hidden;

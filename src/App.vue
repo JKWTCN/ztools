@@ -5,6 +5,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { version as appVersion } from "../src-tauri/tauri.conf.json";
 import {
   ArrowDownToLine,
   AudioLines,
@@ -22,6 +23,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
   ScanLine,
   Settings,
   Sun,
@@ -125,6 +127,11 @@ interface HostCardResult {
   backupPath: string | null;
 }
 
+interface AppUpdateCheck {
+  version: string;
+  comparison: "older" | "same" | "newer";
+}
+
 const desktop = isTauri();
 const page = ref<Page>("overview");
 const currentTool = computed(() => tools.find((tool) => tool.id === page.value));
@@ -137,6 +144,22 @@ const savedAppearance = localStorage.getItem("ztools.appearance");
 const appearance = ref<Appearance>(savedAppearance === "light" || savedAppearance === "dark" ? savedAppearance : "system");
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 const titleBarError = ref(false);
+const appUpdate = ref<AppUpdateCheck | null>(null);
+const checkingApp = ref(false);
+const updateError = ref("");
+const releaseOpenFailed = ref(false);
+const updateMessage = computed(() => {
+  if (checkingApp.value) return t('正在检查 GitHub…');
+  if (releaseOpenFailed.value) return t('无法打开 GitHub 发布页。');
+  if (updateError.value) return nativeMessage(updateError.value);
+  const result = appUpdate.value;
+  if (!result) return t('从 GitHub 检查 ztools 的最新正式版。');
+  switch (result.comparison) {
+    case "older": return t('发现新版本 ztools {0}。', [result.version]);
+    case "same": return t('ztools 已是最新正式版。');
+    case "newer": return t('当前版本高于最新正式版 {0}。', [result.version]);
+  }
+});
 const firmwareFile = ref("");
 const firmwareFolder = ref("");
 const hostBusy = ref(false);
@@ -162,6 +185,31 @@ const writeCard = computed(() => cards.value.find((card) => card.id === writeCar
 const cardToolsTab = ref(false);
 let scanTimer: number | undefined;
 let scanning = false;
+
+async function checkAppUpdate() {
+  if (checkingApp.value) return;
+  checkingApp.value = true;
+  releaseOpenFailed.value = false;
+  appUpdate.value = null;
+  updateError.value = "";
+  try {
+    appUpdate.value = await invoke<AppUpdateCheck>("check_app_update");
+  } catch (error) {
+    updateError.value = String(error);
+  } finally {
+    checkingApp.value = false;
+  }
+}
+
+async function openAppRelease() {
+  const path = appUpdate.value ? `tag/${appUpdate.value.version}` : "latest";
+  try {
+    await openUrl(`https://github.com/JKWTCN/ztools/releases/${path}`);
+    releaseOpenFailed.value = false;
+  } catch {
+    releaseOpenFailed.value = true;
+  }
+}
 
 function selectCard(id: string, toolsTab = false) {
   cardId.value = id;
@@ -448,7 +496,7 @@ function openDocumentation(event: MouseEvent, path = "") {
           <Settings :size="17" :stroke-width="1.8" />
           <span>{{ t('设置') }}</span>
         </button>
-        <div class="app-version">ztools <span>v0.3.0</span></div>
+        <div class="app-version">ztools <span>v{{ appVersion }}</span></div>
       </div>
     </aside>
 
@@ -524,7 +572,7 @@ function openDocumentation(event: MouseEvent, path = "") {
             </fieldset>
             <p v-if="titleBarError" class="file-error" role="status">{{ t('窗口标题栏主题切换失败。') }}</p>
           </section>
-          <section class="tool-form form-section language-settings" :aria-label="t('语言设置')">
+          <section class="tool-form form-section" :aria-label="t('语言设置')">
             <fieldset class="appearance-options">
               <legend>{{ t('语言') }}</legend>
               <label>
@@ -536,6 +584,19 @@ function openDocumentation(event: MouseEvent, path = "") {
                 <span lang="en">English</span>
               </label>
             </fieldset>
+          </section>
+          <section class="tool-form form-section app-update" aria-labelledby="app-update-title">
+            <h2 id="app-update-title">{{ t('应用更新') }}</h2>
+            <div class="tool-actions">
+              <span class="app-current-version">ztools v{{ appVersion }}</span>
+              <button type="button" class="card-button" :disabled="!desktop || checkingApp" @click="checkAppUpdate">
+                <RefreshCw :size="15" /> {{ checkingApp ? t('检查中…') : t('检查更新') }}
+              </button>
+              <button v-if="appUpdate || updateError" type="button" class="card-link" @click="openAppRelease">
+                {{ appUpdate?.comparison === 'older' ? t('查看并下载新版') : t('发布说明') }} <ExternalLink :size="13" />
+              </button>
+            </div>
+            <p role="status" :class="updateError || releaseOpenFailed ? 'file-error' : 'field-note'">{{ updateMessage }}</p>
           </section>
         </template>
 
