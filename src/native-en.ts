@@ -100,7 +100,7 @@ export const nativeEnglish: Record<string, string> = {
   "无法读取或保存固件文件：{0}": "Could not read or save the firmware: {0}",
   "读取宿主固件失败：{0}": "Could not read the host firmware: {0}",
   "找不到宿主固件。": "The host firmware was not found.",
-  "文件未通过 1.70-r5 宿主固件校验。": "The file did not pass verification as 1.70-r5 host firmware.",
+  "文件未通过 1.70-r5.1 宿主固件校验。": "The file did not pass verification as 1.70-r5.1 host firmware.",
   "无法准备宿主固件生成目录：{0}": "Could not prepare the host firmware build folder: {0}",
   "正在校验宿主固件…": "Verifying host firmware…",
   "正在写入存储卡…": "Writing to the memory card…",

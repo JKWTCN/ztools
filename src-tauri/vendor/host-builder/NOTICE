@@ -1,3 +1,4 @@
 Host builder source from Z7II Extensions.
-Source revision: 0912623e351ef8ea5544fb4469b23a6789803601
+Base revision: 0912623e351ef8ea5544fb4469b23a6789803601
 https://github.com/JKWTCN/z7ii-extensions/tree/0912623e351ef8ea5544fb4469b23a6789803601/tools/build-master
+R5.1 patch data from Z7II Extensions revision 7683e63d3e1aadd934ca346a21ed5b060bdb473b (tools/build-master/src/patch.rs).

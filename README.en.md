@@ -10,7 +10,7 @@ ztools is a desktop companion for the Nikon Z 7II. It builds host firmware, inst
 
 | Tool | What it does |
 | --- | --- |
-| Host firmware builder | Builds the `1.70-r5` host and a JSON verification report from a user-supplied stock C 1.70 `Z7_2_0170.bin`. The default output is a new folder beside the stock firmware, and you can choose another folder. The host BIN can also be built and written directly to the card root. |
+| Host firmware builder | Builds the `1.70-r5.1` host and a JSON verification report from a user-supplied stock C 1.70 `Z7_2_0170.bin`. The default output is a new folder beside the stock firmware, and you can choose another folder. The host BIN can also be built and written directly to the card root. |
 | Electronic shutter sound | Imports WAV, MP3, FLAC, and other audio. Choose mono or stereo, adjust gain, and preview the result. The output uses the first second of audio in 48 kHz, 16-bit PCM WAV. |
 | N-Log footage | Inspect a single `.NLC` clip from `NLOG/` or a local folder. Export 12-bit 4:2:2 FFV1 in MKV with 48 kHz stereo PCM when available. Missing samples are filled with silence. No LUT is applied. Export requires FFmpeg on PATH or `ffmpeg.exe` next to `ztools.exe` on Windows. On a Mac with Homebrew, run `brew install ffmpeg` and reselect the clip. ztools also checks `/opt/homebrew/bin/ffmpeg` and `/usr/local/bin/ffmpeg`. |
 | ZRV tools | Inspect RAW video metadata in `.ZRV` and continuation segments, and export a frame report or a CinemaDNG sequence. A matching MOV / MP4 can supply the export timeline. |
@@ -29,7 +29,14 @@ Insert a writable FAT32 or exFAT card and select it in the sidebar. You can inst
 | Electronic shutter sound | Preview the sounds on the card or convert new audio for a slot from `SHUTTER1.WAV` to `SHUTTER5.WAV`. |
 | Photo 3D LUTs | Convert an SDR `.cube` and write it to the card, or import an existing `.LUT` / `.Y3D` pair into `LUT/`. |
 
-Once the camera is running the `1.70-r5` host, routine module updates only require replacing files on the card. Before installing the host firmware for the first time, read the upstream firmware risks and installation steps. [Z7II Extensions Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+For a first installation, use `1.70-r5.1`. If you have `1.70-r5`, check the module card under **Setup Menu → Custom firmware version**.
+
+- **CFexpress Type B/XQD (`BIN: CFB`)** — No host upgrade is needed. Keep R5 and update all four BIN files on the card.
+- **SD (`BIN: SD`)** — We recommend upgrading to R5.1 and updating all four BIN files. R5.1 preloads the entry file, adjusts retry intervals and starts loading on MENU wake.
+
+Use the module card, regardless of where photos or videos are stored. When both cards can load modules, R5 prefers SD and R5.1 prefers CFexpress/XQD. After upgrading, check the BIN indicator and settings on the selected card.
+
+Use v0.49.0 or newer modules with `1.70-r5.1`. Package v0.49.0 also supports r5. For routine updates, replace all four BIN files together. Before installing the host firmware for the first time, read the upstream firmware risks and installation steps. [Z7II Extensions Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 ## Build from source
 

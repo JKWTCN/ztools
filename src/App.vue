@@ -337,7 +337,7 @@ async function writeHost(mode: "build" | "copy", dropped?: string[]) {
     if (dropped) source = oneFile(dropped, /\.bin$/i);
     if (!source) {
       source = (await open({
-        title: t('选择已生成的 1.70-r5 宿主固件'),
+        title: t('选择已生成的 1.70-r5.1 宿主固件'),
         filters: [{ name: t('宿主固件 BIN'), extensions: ["bin"] }],
       })) ?? undefined;
       if (!source) return;
@@ -572,7 +572,7 @@ function openDocumentation(event: MouseEvent, path = "") {
                   <span class="file-caption"><strong>{{ t('选择输出文件夹') }}</strong><small>{{ firmwareFolder || t('默认在原厂固件所在目录新建子文件夹') }}</small></span>
                   <span class="browse-button">{{ t('浏览…') }}</span>
                 </button>
-                <p class="field-note">{{ t('宿主版本 1.70-r5') }}</p>
+                <p class="field-note">{{ t('宿主版本 1.70-r5.1') }}</p>
               </template>
               <template v-else>
                 <div class="form-fields">

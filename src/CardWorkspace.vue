@@ -221,7 +221,7 @@ function openRelease() {
           <p v-if="pending.kind === 'github'">{{ t('从 GitHub 下载') }} {{ pending.release.assetName }}（{{ formatBytes(pending.release.size) }}）。</p>
           <p v-else>{{ t('本地模块') }} {{ pending.info.version }} · {{ pending.source }}</p>
           <p>{{ t('将主副入口插件和模块共四个 BIN 写入 {0} 根目录。覆盖前会备份原文件。', [card.root]) }}</p>
-          <p class="card-host-note">{{ t('此卡载包要求相机已安装 1.70-r5 宿主。') }}</p>
+          <p class="card-host-note">{{ t('1.70-r5.1 宿主请使用 v0.49.0 或更新的卡包。v0.49.0 也支持 1.70-r5。') }}</p>
           <div class="card-actions">
             <button type="button" class="card-button card-button-accent" @click="updateCard">{{ t('确认写入') }} {{ card.root }}</button>
             <button type="button" class="card-button" @click="pending = null">{{ t('取消') }}</button>
@@ -235,7 +235,7 @@ function openRelease() {
       </section>
 
       <section class="card-panel" aria-labelledby="card-host">
-        <h2 id="card-host">{{ t('宿主固件 1.70-r5') }}</h2>
+        <h2 id="card-host">{{ t('宿主固件 1.70-r5.1') }}</h2>
         <p class="field-note">{{ card.hostFile ? t('卡根目录已有 Z7_2_0170.bin') : t('卡根目录尚无 Z7_2_0170.bin') }}</p>
         <div class="card-actions">
           <button type="button" class="card-button" :disabled="applying" @click="emit('host')">{{ t('生成或导入宿主固件…') }}</button>

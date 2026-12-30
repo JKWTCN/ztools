@@ -48,7 +48,7 @@ pub async fn build_host_firmware(
             .filter(|path| !path.as_os_str().is_empty())
             .ok_or("找不到原厂固件所在文件夹，请手动选择输出位置。")?;
         let folder = tempfile::Builder::new()
-            .prefix("Z7II-host-1.70-r5-")
+            .prefix("Z7II-host-1.70-r5.1-")
             .tempdir_in(parent)
             .map_err(|error| format!("无法创建宿主固件输出文件夹：{error}"))?;
         let host = build_host(&source, folder.path(), |stage| report_host_stage(&progress, stage))?;
@@ -103,7 +103,7 @@ fn validated_host(path: &Path) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("读取宿主固件失败：{error}"))?
         .ok_or("找不到宿主固件。")?;
     if !firmware::is_host_package(&data) {
-        return Err("文件未通过 1.70-r5 宿主固件校验。".into());
+        return Err("文件未通过 1.70-r5.1 宿主固件校验。".into());
     }
     Ok(data)
 }
