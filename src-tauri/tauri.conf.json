@@ -42,7 +42,8 @@
       "vendor/pixelshift/UPSTREAM",
       "vendor/pixelshift/licenses/",
       "vendor/host-builder/LICENSE",
-      "vendor/host-builder/NOTICE"
+      "vendor/host-builder/NOTICE",
+      "vendor/z72-usb/LICENSE"
     ],
     "icon": [
       "icons/32x32.png",

@@ -262,6 +262,15 @@ pub fn install_modules(
     change_card_files(root, backup_parent, &changes, MODULE_LIMIT, verify_card)
 }
 
+pub fn uninstall_modules(
+    root: &Path,
+    backup_parent: &Path,
+    verify_card: impl Fn() -> Result<(), String>,
+) -> Result<Option<PathBuf>, String> {
+    let changes = MODULE_FILES.map(|name| (name, None));
+    change_card_files(root, backup_parent, &changes, MODULE_LIMIT, verify_card)
+}
+
 pub fn change_card_files(
     root: &Path,
     backup_parent: &Path,
@@ -355,4 +364,40 @@ pub fn change_card_files(
         }
     }
     Ok(backup)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uninstall_backs_up_present_modules_and_preserves_other_files() {
+        let card = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let modules = [("Z72APP.BIN", b"app"), ("Z72SLV.BIN", b"slv")];
+        let other_files = [(HOST_FILE, "host"), ("Z72APP.CFG", "settings")];
+        for (name, bytes) in modules {
+            fs::write(card.path().join(name), bytes).unwrap();
+        }
+        for (name, bytes) in other_files {
+            fs::write(card.path().join(name), bytes).unwrap();
+        }
+
+        let backup = uninstall_modules(card.path(), backups.path(), || Ok(()))
+            .unwrap()
+            .unwrap();
+
+        for (name, bytes) in modules {
+            assert!(!card.path().join(name).exists());
+            assert_eq!(fs::read(backup.join(name)).unwrap(), bytes);
+        }
+        for (name, bytes) in other_files {
+            assert_eq!(fs::read_to_string(card.path().join(name)).unwrap(), bytes);
+        }
+        assert!(
+            uninstall_modules(card.path(), backups.path(), || Ok(()))
+                .unwrap()
+                .is_none()
+        );
+    }
 }
