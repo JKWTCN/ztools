@@ -3,8 +3,7 @@ use crate::module_release::{
     ModulePackage, ReleaseInfo, client, latest_release, local_module_payload, module_payload,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +17,47 @@ pub struct UsbModuleStatus {
     slave_ready: bool,
     cleanup_pending: bool,
     installed: bool,
+    management_available: bool,
+    active_trial: u32,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UsbCard {
+    card: char,
+    access: String,
+    files: BTreeMap<String, u64>,
+    configured: Option<u32>,
+    module_path: Option<String>,
+    error: Option<String>,
+    version_error: Option<String>,
+    version: Option<String>,
+    running_version: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct UsbOverview {
+    status: UsbModuleStatus,
+    cards: Vec<UsbCard>,
+    writable: bool,
+}
+
+#[derive(Serialize)]
+pub struct UsbFile {
+    name: String,
+    alias: Option<String>,
+    directory: bool,
+    bytes: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UsbFileChange {
+    Mkdir { name: String },
+    Delete { bytes: u64 },
+    Rename { name: String, bytes: u64 },
+    Upload { source: PathBuf },
+    Replace { source: PathBuf, bytes: u64 },
 }
 
 #[derive(Deserialize)]
@@ -35,70 +75,78 @@ pub enum Change {
 }
 
 #[cfg(windows)]
-fn run(request: Value) -> Result<UsbModuleStatus, String> {
-    use std::io::Write;
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
+mod cards;
+#[cfg(windows)]
+mod files;
+#[cfg(windows)]
+mod modules;
+#[cfg(windows)]
+mod wpd;
 
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Reply {
-        Status { status: UsbModuleStatus },
-        Error { error: String },
-    }
+enum Update {
+    Install(ModulePackage),
+    Uninstall,
+    Finish,
+}
 
-    let path = std::env::current_exe()
-        .map_err(|error| error.to_string())?
-        .with_file_name("ztools-usb.exe");
-    let mut child = Command::new(path)
-        .creation_flags(0x08000000) // CREATE_NO_WINDOW
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("无法启动 ztools USB 组件：{error}"))?;
-    let written = child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(request.to_string().as_bytes());
-    let output = child
-        .wait_with_output()
-        .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        let report = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("ztools USB 组件异常退出：{}", report.trim()));
-    }
-    written.map_err(|error| error.to_string())?;
-    match serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("ztools USB 组件返回了无效响应：{error}"))?
-    {
-        Reply::Status { status } => Ok(status),
-        Reply::Error { error } => Err(error),
-    }
+#[cfg(windows)]
+fn manage(target: UsbModuleStatus, update: Update) -> Result<UsbModuleStatus, String> {
+    wpd::run(|| modules::manage(target, update))
 }
 
 #[cfg(not(windows))]
-fn run(_request: Value) -> Result<UsbModuleStatus, String> {
-    Err("相机 USB 模块管理目前支持 Windows。".into())
-}
+const UNSUPPORTED: &str = "相机 USB 模块管理目前支持 Windows。";
 
-fn install(target: UsbModuleStatus, package: ModulePackage) -> Result<UsbModuleStatus, String> {
-    let [main, slave, ..] = package.files;
-    if [&main, &slave].iter().any(|image| image.len() > 4 << 20) {
-        return Err("主副模块分别不得超过 4 MiB。".into());
-    }
-    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let main_path = temp.path().join("Z72MAIN.BIN");
-    let slave_path = temp.path().join("Z72SMAIN.BIN");
-    std::fs::write(&main_path, main).map_err(|error| error.to_string())?;
-    std::fs::write(&slave_path, slave).map_err(|error| error.to_string())?;
-    run(json!({ "action": "install", "target": target, "main": main_path, "slave": slave_path }))
+#[cfg(not(windows))]
+fn manage(_: UsbModuleStatus, _: Update) -> Result<UsbModuleStatus, String> {
+    Err(UNSUPPORTED.into())
 }
 
 #[tauri::command]
-pub async fn usb_module_status() -> Result<UsbModuleStatus, String> {
-    card_task(|| run(json!({ "action": "status" }))).await
+pub async fn usb_module_status() -> Result<UsbOverview, String> {
+    #[cfg(windows)]
+    return card_task(|| wpd::run(cards::overview)).await;
+    #[cfg(not(windows))]
+    Err(UNSUPPORTED.into())
+}
+
+#[tauri::command]
+pub async fn usb_list_directory(device: String, path: String) -> Result<Vec<UsbFile>, String> {
+    #[cfg(windows)]
+    return card_task(move || files::with_reader(&device, |reader| reader.directory(&path))).await;
+    #[cfg(not(windows))]
+    Err(UNSUPPORTED.into())
+}
+
+#[tauri::command]
+pub async fn usb_download_entry(
+    device: String,
+    path: String,
+    destination: PathBuf,
+    directory: bool,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    return card_task(move || {
+        files::with_reader(&device, |reader| {
+            reader.download(&path, &destination, directory)
+        })
+    })
+    .await;
+    #[cfg(not(windows))]
+    Err(UNSUPPORTED.into())
+}
+
+#[tauri::command]
+pub async fn usb_edit_entry(
+    device: String,
+    path: String,
+    change: UsbFileChange,
+) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    return card_task(move || files::with_reader(&device, |reader| reader.edit(&path, change)))
+        .await;
+    #[cfg(not(windows))]
+    Err(UNSUPPORTED.into())
 }
 
 #[tauri::command]
@@ -119,7 +167,13 @@ pub async fn change_usb_modules(
                 return Err("GitHub 最新版本已变化，请重新检查更新。".into());
             }
             let bytes = release.download(&client).await?;
-            card_task(move || install(target, module_payload(bytes, &release.version)?)).await
+            card_task(move || {
+                manage(
+                    target,
+                    Update::Install(module_payload(bytes, &release.version)?),
+                )
+            })
+            .await
         }
         Change::Local {
             source,
@@ -130,15 +184,11 @@ pub async fn change_usb_modules(
                 if package.fingerprint() != fingerprint {
                     return Err("模块包在确认后发生了变化，请重新选择。".into());
                 }
-                install(target, package)
+                manage(target, Update::Install(package))
             })
             .await
         }
-        Change::Uninstall => {
-            card_task(move || run(json!({ "action": "uninstall", "target": target }))).await
-        }
-        Change::Finish => {
-            card_task(move || run(json!({ "action": "finish", "target": target }))).await
-        }
+        Change::Uninstall => card_task(move || manage(target, Update::Uninstall)).await,
+        Change::Finish => card_task(move || manage(target, Update::Finish)).await,
     }
 }

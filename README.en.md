@@ -4,7 +4,7 @@
 
 ztools is a desktop companion for the Nikon Z 7II. It builds host firmware, installs and updates modules on memory cards, and prepares images, audio, and color files for the camera. It also provides desktop tools for ZRV footage and pixel-shift images. [Z7II Extensions](https://github.com/JKWTCN/z7ii-extensions)
 
-On Windows, Camera USB Modules uses the built-in MTP driver to update, uninstall, and reinstall stable modules. Install a compatible module manager on the camera's startup card and enable Developer Mode in the camera's Setup Menu. Keep `ztools-usb.exe` alongside `ztools.exe` in the portable package.
+On Windows, Camera USB Modules uses the built-in MTP driver to update, uninstall, and reinstall stable modules. Install a compatible module manager on the camera's startup card and enable Developer Mode in the camera's Setup Menu. USB support is built into `ztools.exe`. The portable app runs from that single executable.
 
 ![The ztools workbench in dark mode](docs/images/workbench.png)
 

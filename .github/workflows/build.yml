@@ -57,11 +57,6 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $toolchain -Encoding utf8
           rustup default stable-x86_64-pc-windows-msvc
 
-      - uses: actions/setup-python@v6
-        if: runner.os == 'Windows'
-        with:
-          python-version: '3.12'
-
       - name: Set up macOS toolchain
         if: runner.os == 'macOS'
         run: |
@@ -80,11 +75,6 @@ jobs:
           $staging = Join-Path $env:RUNNER_TEMP 'ztools-windows-x64'
           New-Item -ItemType Directory -Path $staging -Force | Out-Null
           Copy-Item -LiteralPath 'src-tauri/target/release/ztools.exe' -Destination $staging
-          python -m pip install pyinstaller==6.19.0 comtypes==1.5.1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B src-tauri/vendor/z72-usb/build.py $staging
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
           $config = Get-Content -LiteralPath 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
           $notices = Join-Path $staging 'licenses'
           foreach ($resource in $config.bundle.resources) {
