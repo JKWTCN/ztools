@@ -10,6 +10,7 @@ mod github;
 mod module_card;
 mod nlc;
 mod module_release;
+mod module_usb;
 #[path = "zrv_engine/mov.rs"]
 mod mov;
 #[path = "photo_engine/nefx_repair.rs"]
@@ -31,6 +32,7 @@ use card_presets::{
 };
 use module_card::{
     CARD_WRITE, Card, current_card, install_modules, installed_version, mounted_cards,
+    uninstall_modules,
 };
 use module_release::{
     ModulePackage, ReleaseInfo, latest_release, local_module_payload, module_payload,
@@ -314,17 +316,20 @@ struct ModuleUpdate {
     backup_path: Option<String>,
 }
 
+fn module_backup_parent(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map(|path| path.join("module-backups"))
+        .map_err(|error| format!("找不到应用数据目录：{error}"))
+}
+
 fn install_module_package(
     app: &tauri::AppHandle,
     card_id: &str,
     package: ModulePackage,
     from_github: bool,
 ) -> Result<ModuleUpdate, String> {
-    let backup_parent = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|error| format!("找不到应用数据目录：{error}"))?
-        .join("module-backups");
+    let backup_parent = module_backup_parent(app)?;
     let _guard = CARD_WRITE
         .lock()
         .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
@@ -398,6 +403,25 @@ async fn import_card_modules(
 }
 
 #[tauri::command]
+async fn uninstall_card_modules(
+    app: tauri::AppHandle,
+    card_id: String,
+) -> Result<Option<String>, String> {
+    card_task(move || {
+        let backup_parent = module_backup_parent(&app)?;
+        let _guard = CARD_WRITE
+            .lock()
+            .map_err(|_| "存储卡写入服务异常，请重启应用。")?;
+        let card = current_card(&card_id)?;
+        let backup = uninstall_modules(card.path(), &backup_parent, || {
+            current_card(&card_id).map(|_| ())
+        })?;
+        Ok(backup.map(|path| path.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
 fn set_caption_color(window: tauri::WebviewWindow, color: &str) -> Result<(), String> {
     #[cfg(not(windows))]
     let _ = (window, color);
@@ -456,6 +480,13 @@ pub fn run() {
             update_card_modules,
             inspect_local_modules,
             import_card_modules,
+            uninstall_card_modules,
+            module_usb::usb_module_status,
+            module_usb::usb_list_directory,
+            module_usb::usb_download_entry,
+            module_usb::usb_edit_entry,
+            module_usb::usb_module_latest,
+            module_usb::change_usb_modules,
             workbench::build_host_firmware,
             workbench::write_host_to_card,
             workbench::save_shutter_wav,

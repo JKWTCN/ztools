@@ -30,9 +30,10 @@ interface LocalModuleInfo {
   fingerprint: string;
 }
 
-type ModuleInstall =
+type ModuleChange =
   | { kind: "github"; release: UpdateCheck["release"] }
-  | { kind: "local"; source: string; info: LocalModuleInfo };
+  | { kind: "local"; source: string; info: LocalModuleInfo }
+  | { kind: "uninstall" };
 
 const props = defineProps<{ card: ModuleCard; showTools?: boolean }>();
 const emit = defineEmits<{ refresh: []; host: [] }>();
@@ -46,8 +47,9 @@ const assetTabs = [
 const tab = ref<"version" | "tools" | AssetMode>(props.showTools ? "tools" : "version");
 const installed = ref<string | null>(null);
 const checking = ref<"github" | "local" | null>(null);
-const applying = ref(false);
-const pending = ref<ModuleInstall | null>(null);
+const operation = ref<"install" | "uninstall" | null>(null);
+const applying = computed(() => operation.value !== null);
+const pending = ref<ModuleChange | null>(null);
 const checked = ref<UpdateCheck | null>(null);
 const result = ref("");
 const versionError = ref("");
@@ -127,33 +129,42 @@ async function chooseLocalModules(folder: boolean, dropped?: string[]) {
   }
 }
 
-async function updateCard() {
-  const install = pending.value;
-  if (!install || applying.value) return;
+async function applyCardChange() {
+  const change = pending.value;
+  if (!change || applying.value || checking.value) return;
   const firstInstall = props.card.files.length === 0;
-  applying.value = true;
+  operation.value = change.kind === "uninstall" ? "uninstall" : "install";
   pending.value = null;
   versionError.value = "";
   result.value = "";
   try {
-    const update = install.kind === "github"
-      ? await invoke<{ version: string; backupPath: string | null }>("update_card_modules", {
-        cardId: props.card.id, version: install.release.version,
-      })
-      : await invoke<{ version: string; backupPath: string | null }>("import_card_modules", {
-        cardId: props.card.id, source: install.source, fingerprint: install.info.fingerprint,
-      });
-    installed.value = update.version;
-    checked.value = install.kind === "github" && checked.value
-      ? { ...checked.value, installed: update.version, comparison: "same" }
-      : null;
-    result.value = firstInstall ? t('已安装 {0}。', [update.version]) : t('卡上版本为 {0}。', [update.version]);
-    if (update.backupPath) result.value += t(' 原模块备份于 {0}', [update.backupPath]);
+    let backupPath: string | null;
+    if (change.kind === "uninstall") {
+      backupPath = await invoke<string | null>("uninstall_card_modules", { cardId: props.card.id });
+      installed.value = null;
+      checked.value = null;
+      result.value = t('已卸载卡载模块。');
+    } else {
+      const update = change.kind === "github"
+        ? await invoke<{ version: string; backupPath: string | null }>("update_card_modules", {
+          cardId: props.card.id, version: change.release.version,
+        })
+        : await invoke<{ version: string; backupPath: string | null }>("import_card_modules", {
+          cardId: props.card.id, source: change.source, fingerprint: change.info.fingerprint,
+        });
+      installed.value = update.version;
+      checked.value = change.kind === "github" && checked.value
+        ? { ...checked.value, installed: update.version, comparison: "same" }
+        : null;
+      result.value = firstInstall ? t('已安装 {0}。', [update.version]) : t('卡上版本为 {0}。', [update.version]);
+      backupPath = update.backupPath;
+    }
+    if (backupPath) result.value += t(' 原模块备份于 {0}', [backupPath]);
     emit("refresh");
   } catch (error) {
     versionError.value = String(error);
   } finally {
-    applying.value = false;
+    operation.value = null;
   }
 }
 
@@ -176,7 +187,7 @@ function openRelease() {
 
     <nav class="card-tabs" :aria-label="t('存储卡管理')">
       <button type="button" :aria-current="tab === 'version' ? 'page' : undefined" @click="tab = 'version'">
-        <Package :size="16" /> {{ t('安装与更新') }}
+        <Package :size="16" /> {{ t('模块管理') }}
       </button>
       <button
         v-for="asset in assetTabs"
@@ -213,21 +224,26 @@ function openRelease() {
           </button>
           <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(false)">{{ t('导入本地 ZIP…') }}</button>
           <button type="button" class="card-button" :disabled="checking !== null || applying" @click="chooseLocalModules(true)">{{ t('导入模块文件夹…') }}</button>
+          <button v-if="card.files.length" type="button" class="card-button" :disabled="checking !== null || applying" @click="pending = { kind: 'uninstall' }">{{ t('卸载模块…') }}</button>
           <button v-if="checked" type="button" class="card-link" @click="openRelease">
             {{ t('发布说明') }} <ExternalLink :size="13" />
           </button>
         </div>
         <div v-if="pending" class="card-confirmation">
-          <p v-if="pending.kind === 'github'">{{ t('从 GitHub 下载') }} {{ pending.release.assetName }}（{{ formatBytes(pending.release.size) }}）。</p>
-          <p v-else>{{ t('本地模块') }} {{ pending.info.version }} · {{ pending.source }}</p>
-          <p>{{ t('将主副入口插件和模块共四个 BIN 写入 {0} 根目录。覆盖前会备份原文件。', [card.root]) }}</p>
-          <p class="card-host-note">{{ t('1.70-r5.1 宿主请使用 v0.49.0 或更新的卡包。v0.49.0 也支持 1.70-r5。') }}</p>
+          <p v-if="pending.kind === 'uninstall'">{{ t('将备份并移除 {0} 根目录中现有的卡载模块 BIN。', [card.root]) }}</p>
+          <template v-else>
+            <p v-if="pending.kind === 'github'">{{ t('从 GitHub 下载') }} {{ pending.release.assetName }}（{{ formatBytes(pending.release.size) }}）。</p>
+            <p v-else>{{ t('本地模块') }} {{ pending.info.version }} · {{ pending.source }}</p>
+            <p>{{ t('将主副入口插件和模块共四个 BIN 写入 {0} 根目录。覆盖前会备份原文件。', [card.root]) }}</p>
+            <p class="card-host-note">{{ t('1.70-r5.1 宿主请使用 v0.49.0 或更新的卡包。v0.49.0 也支持 1.70-r5。') }}</p>
+          </template>
           <div class="card-actions">
-            <button type="button" class="card-button card-button-accent" @click="updateCard">{{ t('确认写入') }} {{ card.root }}</button>
+            <button type="button" class="card-button card-button-accent" @click="applyCardChange">{{ pending.kind === 'uninstall' ? t('确认卸载') : t('确认写入') }} {{ card.root }}</button>
             <button type="button" class="card-button" @click="pending = null">{{ t('取消') }}</button>
           </div>
         </div>
-        <p v-if="applying" class="field-note" role="status">{{ t('正在校验并写入模块，请保持存储卡连接。') }}</p>
+        <p v-if="operation === 'uninstall'" class="field-note" role="status">{{ t('正在备份并卸载模块，请保持存储卡连接。') }}</p>
+        <p v-else-if="applying" class="field-note" role="status">{{ t('正在校验并写入模块，请保持存储卡连接。') }}</p>
         <p v-else-if="checking === 'local'" class="field-note" role="status">{{ t('正在检查本地模块包…') }}</p>
         <progress v-if="applying" class="card-write-progress" :aria-label="t('写卡进度')" />
         <p v-if="versionError" class="file-error" role="alert">{{ nativeMessage(versionError) }}</p>

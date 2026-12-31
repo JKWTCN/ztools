@@ -27,6 +27,7 @@ import {
   ScanLine,
   Settings,
   Sun,
+  Usb,
   Wrench,
 } from "@lucide/vue";
 import FilePicker from "./FilePicker.vue";
@@ -41,6 +42,7 @@ import ShutterOptions from "./ShutterOptions.vue";
 import ToolGrid from "./ToolGrid.vue";
 import NlcTool from "./NlcTool.vue";
 import ZrvTool from "./ZrvTool.vue";
+import UsbModuleWorkspace from "./UsbModuleWorkspace.vue";
 import { shutterAudioAccept, shutterAudioPattern, useShutterAudio } from "./shutterWav";
 
 const guideUrl = "https://github.com/JKWTCN/z7ii-extensions";
@@ -113,7 +115,7 @@ const tools = [
 ] as const;
 
 type ToolId = (typeof tools)[number]["id"];
-type Page = "overview" | "settings" | "card" | ToolId;
+type Page = "overview" | "settings" | "card" | "usbModules" | ToolId;
 type Appearance = "system" | "light" | "dark";
 
 interface HostResult {
@@ -133,10 +135,11 @@ interface AppUpdateCheck {
 }
 
 const desktop = isTauri();
+const usbModulesAvailable = desktop && navigator.userAgent.includes("Windows");
 const page = ref<Page>("overview");
 const currentTool = computed(() => tools.find((tool) => tool.id === page.value));
 const dedicatedTool = computed(() => page.value === "zrv" || page.value === "nlc" || page.value === "lut" ||
-  page.value === "parsek" || page.value === "nefxRepair" || page.value === "pixelshift");
+  page.value === "parsek" || page.value === "nefxRepair" || page.value === "pixelshift" || page.value === "usbModules");
 const sidebarPreference = localStorage.getItem("ztools.sidebar-collapsed");
 const sidebarCollapsed = ref(sidebarPreference === null ? !isTauri() && matchMedia("(max-width: 490px)").matches : sidebarPreference === "true");
 const sidebarAction = computed(() => sidebarCollapsed.value ? t('展开侧栏') : t('折叠侧栏'));
@@ -467,6 +470,10 @@ function openDocumentation(event: MouseEvent, path = "") {
             <LayoutGrid :size="17" :stroke-width="1.8" />
             <span>{{ t('总览') }}</span>
           </button>
+          <button v-if="usbModulesAvailable" type="button" class="nav-item" :aria-current="page === 'usbModules' ? 'page' : undefined" :aria-label="t('相机 USB 模块管理')" :title="sidebarCollapsed ? t('相机 USB 模块管理') : undefined" @click="page = 'usbModules'">
+            <Usb :size="17" :stroke-width="1.8" />
+            <span>{{ t('相机 USB 模块管理') }}</span>
+          </button>
         </div>
         <div class="nav-group">
           <p class="nav-label">{{ t('工具') }}</p>
@@ -506,7 +513,8 @@ function openDocumentation(event: MouseEvent, path = "") {
         <span>{{ toolCard.label || t('模块存储卡') }} · {{ toolCard.root }}</span>
       </div>
       <KeepAlive>
-        <ZrvTool v-if="page === 'zrv'" :source-folder="toolCard?.root" />
+        <UsbModuleWorkspace v-if="page === 'usbModules'" />
+        <ZrvTool v-else-if="page === 'zrv'" :source-folder="toolCard?.root" />
         <NlcTool v-else-if="page === 'nlc'" :source-folder="toolCard?.root" />
         <PhotoLutTool v-else-if="page === 'lut'" v-model:card-id="writeCardId" :cards="cards" :source-folder="toolCard?.root" />
         <NefTool v-else-if="page === 'parsek' || page === 'nefxRepair'" :key="page" :mode="page" :source-folder="toolCard?.root" />

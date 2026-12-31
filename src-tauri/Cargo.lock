@@ -5941,10 +5941,12 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "ztools"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
+ "anyhow",
  "core-foundation",
  "crc32fast",
+ "getrandom 0.4.4",
  "libc",
  "parsek-nefx",
  "reqwest",
@@ -5957,6 +5959,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tempfile",
+ "windows",
  "windows-sys 0.61.2",
  "z7ii-host-builder",
  "zip",

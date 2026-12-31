@@ -4,6 +4,8 @@
 
 ztools 是 Nikon Z 7II 的桌面配套工具，用于生成宿主固件、安装和更新存储卡上的模块，以及转换相机用的图片、音频和色彩文件。工作台也提供 ZRV 和像素偏移素材的后期处理工具。 [Z7II Extensions](https://github.com/JKWTCN/z7ii-extensions)
 
+Windows 版的「相机 USB 模块管理」可查看双卡模块信息、读写卡上文件，以及升级、卸载和重装启动卡上的正式模块。首次使用请将 Z7II Extensions v0.49.0 的四个 BIN 一起装到启动卡，在相机设定菜单开启「开发者模式」，通过 USB 以 MTP/PTP 模式连接电脑。USB 通信已集成到 `ztools.exe`。
+
 ![ztools 深色模式工作台](docs/images/workbench.png)
 
 ## 工作台

@@ -2,6 +2,24 @@
 
 新版本排在最上方。GitHub Release 使用最新的 `## v版本号` 条目及其正文。
 
+## v0.4.0
+
+### 中文
+
+- Windows 版新增「相机 USB 模块管理」。首次使用请将 Z7II Extensions v0.49.0 的四个 BIN 一起装到启动卡，在相机设定菜单开启「开发者模式」，通过 USB 以 MTP/PTP 模式连接电脑。USB 通信已集成到 `ztools.exe`。
+- 可查看 A 卡（CFexpress／XQD）和 B 卡（SD）各自的模块版本、文件大小和缺失文件，并识别启动卡及当前运行版本。
+- 可从 GitHub、本地 ZIP 或模块文件夹更新启动卡上的正式模块。写入后会回读校验，重启后核对双核状态。卸载保留管理入口，下次插线即可重装。
+- 通过读卡器直接管理存储卡时，可以将根目录的四个 BIN 备份到电脑后卸载，两个卡载入口也会移除。
+- 在「相机卡上文件」中切换两张卡，下载文件或整个文件夹、上传文件、新建文件夹，以及重命名、替换和删除普通文件。替换前会回读校验新文件。
+
+### English
+
+- Added **Camera USB Modules** on Windows. Install all four BIN files from Z7II Extensions v0.49.0 on the startup card, enable **Developer mode** in the camera Setup Menu and connect over MTP/PTP. USB support is built into `ztools.exe`.
+- Check the version, file sizes and missing modules on card A (CFexpress/XQD) and card B (SD). The app identifies the startup card and the running version.
+- Update stable modules on the startup card from GitHub, a local ZIP or a module folder. The camera verifies the transfer and ztools checks both processors after restart. Uninstall keeps the management loader available for USB reinstallation.
+- For a card connected through a reader, uninstall backs up the four root BIN files to the computer and removes them, including both loaders.
+- In **Camera Card Files**, switch cards, save files or entire folders, upload files, create folders, and rename, replace or delete ordinary files. Replacements are verified by reading the new file back before switching over.
+
 ## v0.3.0
 
 ### 中文

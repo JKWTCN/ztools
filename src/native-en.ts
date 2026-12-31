@@ -17,6 +17,7 @@ export const nativeEnglish: Record<string, string> = {
   "更新 {0} 失败：{1}。{2}": "Could not update {0}: {1}. {2}",
   "存储卡任务中断：{0}": "The memory card task was interrupted: {0}",
   "找不到应用数据目录：{0}": "Could not locate the application data folder: {0}",
+  "USB 任务中断，请重新打开 ztools。": "The USB task was interrupted. Restart ztools.",
   "存储卡写入服务异常，请重启应用。": "The card writer failed. Restart the application.",
   "快门声槽位必须是 1 至 5。": "Choose a shutter sound slot from 1 to 5.",
   "相机需要最长 1 秒的 48 kHz、16 位 PCM 单声道或双声道 WAV。": "The camera requires a mono or stereo 48 kHz, 16-bit PCM WAV, up to one second long.",
